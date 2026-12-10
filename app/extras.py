@@ -36,6 +36,8 @@ def recommend(uid: int):
     for b in top:
         common = interests & set(b["tags"])
         b["why"] = f"Тебе интересно: {', '.join(common)}" if common else "Популярно у твоих сверстников"
+        b["common"] = sorted(common)  # интерфейс сам напишет «Тебе интересно: …» на нужном языке
+        b["ai_why"] = False
     # 2) ИИ (если доступен) пишет живое объяснение «почему зацепит»
     if "claude" in ai.providers():
         try:
@@ -45,7 +47,8 @@ def recommend(uid: int):
                                                  "Пиши коротко, живо, без спойлеров.", 800)
             why = {p["id"]: p["why"] for p in res["picks"]}
             for b in top:
-                b["why"] = why.get(b["id"], b["why"])
+                if b["id"] in why:
+                    b["why"], b["ai_why"] = why[b["id"]], True
         except AIUnavailable:
             pass
     return top
