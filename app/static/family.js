@@ -52,6 +52,9 @@ async function viewFamily() {
       <p class="muted">${t("fam_book", { book: esc(fd.book.title) })}</p></div>
       <div class="fam-code"><span class="small muted">${t("fam_code")}</span><b>${esc(fd.family.code)}</b></div></div>
 
+    ${famSwitcher(fd)}
+    ${isAdult() ? fd.members.filter((m) => m.kid).map((m) => kidPanel(fd, m)).join("") : kidQuestsCard(fd)}
+
     <div class="card"><h3>${t("fam_where")}</h3>
       ${famTrack(fd)}
       <div class="fmembers">${fd.members.map((m, i) => `<div class="fmem">${famAva(m, i)}
@@ -87,7 +90,15 @@ async function viewFamily() {
       <div class="row"><select id="fBook" class="grow">${books.map((b) => `<option value="${b.id}" ${b.id === fd.book.id ? "selected" : ""}>${esc(b.title)}</option>`).join("")}</select>
       <button class="btn ghost" id="fBookGo">${t("save")}</button></div></div>
 
-    <p style="text-align:center"><button class="btn ghost" id="fLeave">${t("fam_leave")}</button></p>`;
+    <p style="text-align:center"><button class="btn ghost" id="fLeave">${t("fam_leave")}</button>
+      ${fd.demo ? `<button class="btn ghost" id="fReset">↺ ${t("demo_reset")}</button>` : ""}</p>`;
+  bindSwitcher(fd);
+  bindQuests(fd, viewFamily);
+  if ($("#fReset")) $("#fReset").onclick = async () => {
+    if (!confirm(t("demo_reset_q"))) return;
+    await api("/api/demo-reset", {});
+    signIn(await api("/api/demo/parent", {}), "#/family");
+  };
 
   let emo = "";
   $$("#nEmo button").forEach((b) => (b.onclick = () => { $$("#nEmo button").forEach((x) => x.classList.remove("on")); b.classList.add("on"); emo = b.textContent; }));
@@ -181,7 +192,162 @@ async function famReaderBlock(bookId, n) {
 function famResult(f) {
   if (!f) return "";
   return `<div class="card fam-read">
+    ${f.quest ? `<p class="fam-talk"><b>❓ ${t("q_res", { nick: esc(f.quest.nick) })}</b> ${esc(f.quest.question)}</p>
+      <a class="btn gold" href="#/family">${t("q_send_ans")}</a>` : ""}
     ${f.with.length ? `<p><b>🤝 ${t("fam_res_with", { who: esc(f.with.join(", ")) })}</b> ${f.bonus ? `+${f.bonus} ${statIcon("coin")}` : ""}</p>` : `<p class="small">${t("fam_res_first")}</p>`}
     ${f.talk ? `<p class="fam-talk"><b>${t("fam_talk_t")}</b> ${esc(f.talk)}</p>` : ""}
     <a class="btn ghost" href="#/family">${t("fam_write")}</a></div>`;
+}
+
+// ======================= ПЛОТ-ТВИСТ «КІТАП ОҚИТЫН ӘУЛЕТ» =======================
+// 1) «Кто сейчас с телефоном?» — переключение между членами семьи в один тап;
+// 2) карточка ребёнка для взрослого: книга, глава, прогресс, тұлпар, серия, честность чтения;
+// 3) семейное задание: взрослый спрашивает → ребёнок отвечает после проверки главы → «Обсудили» → награда и рост тұлпара.
+// Сервер: app/family.py (switch, kid_view, ask/answer/discussed), рост тұлпара — app/game.py (tulpar).
+
+const isAdult = () => ME?.user.role !== "student";
+const famSheet = (html) => {
+  let dlg = $("#sheet");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "sheet"; dlg.className = "sheet"; document.body.append(dlg); }
+  dlg.innerHTML = `<div class="sh"><button class="sh-x" aria-label="${t("close")}">×</button>${html}</div>`;
+  $(".sh-x", dlg).onclick = () => dlg.close();
+  dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+  dlg.showModal();
+  return dlg;
+};
+
+// «Кто сейчас с телефоном?»
+function famSwitcher(fd) {
+  return `<div class="card fswitch"><h3>${t("sw_t")}</h3><div class="sw-row">
+    ${fd.members.map((m, i) => `<button class="sw ${m.me ? "on" : ""}" data-sw="${m.id}" ${m.me ? 'aria-current="true"' : ""}>
+      ${famAva(m, i)}<b>${esc(m.nick)}</b><span>${m.me ? t("fam_you") : t("fam_rel_" + (m.relation || "other"))}${m.has_pin ? " 🔒" : ""}</span></button>`).join("")}
+  </div><p class="small muted">${t("sw_note")}</p></div>`;
+}
+function bindSwitcher(fd) {
+  $$("[data-sw]").forEach((b) => (b.onclick = async () => {
+    const m = fd.members.find((x) => x.id === Number(b.dataset.sw));
+    if (!m || m.me) return;
+    const to = m.role === "student" ? "#/home" : "#/family";
+    if (!m.has_pin) return signIn(await api(`/api/family/${uid}/switch`, { to: m.id }), to);
+    const dlg = famSheet(`<h2>${t("sw_pin", { nick: esc(m.nick) })}</h2>${pinInput("swPin")}<p class="err" id="swErr"></p>
+      <button class="btn gold block" id="swGo">${t("sw_go")}</button>`);
+    $("#swPin", dlg).focus();
+    $("#swGo", dlg).onclick = async () => {
+      try { const r = await api(`/api/family/${uid}/switch`, { to: m.id, pin: $("#swPin", dlg).value }); dlg.close(); signIn(r, to); }
+      catch (e) { $("#swErr", dlg).textContent = e.message; }
+    };
+  }));
+}
+
+const Q_ICON = { asked: "❓", answered: "💬", done: "✅" };
+
+// одно задание в списке (видят все в семье; кнопки — тому, кто может действовать)
+function questItem(q, fd) {
+  const kidMe = q.kid_id === uid;
+  const from = fd.members.findIndex((m) => m.id === q.from_id);
+  let act = "";
+  if (q.status === "asked" && kidMe) {
+    act = q.can_answer
+      ? `<div class="q-ans"><textarea id="qa${q.id}" rows="2" maxlength="1000" placeholder="${t("q_ans_ph")}"></textarea>
+         <button class="btn gold" data-answer="${q.id}">${t("q_send_ans")}</button></div>`
+      : `<p class="small q-wait">🔒 ${t("q_need_check", { n: q.chapter_n })} <a href="#/read/${fd.book.id}/${q.chapter_n}">${t("q_go_read")}</a></p>`;
+  } else if (q.status === "asked") {
+    act = `<p class="small muted">${t(q.can_answer ? "q_wait_kid" : "q_wait_read", { nick: esc(q.kid_nick), n: q.chapter_n })}</p>`;
+  }
+  if (q.status === "answered") {
+    act = `<blockquote class="q-a">${esc(q.answer)}</blockquote>` + (kidMe
+      ? `<p class="small muted">${t("q_wait_adult")}</p>`
+      : `<div class="row wrap"><button class="btn gold" data-done="${q.id}">🤝 ${t("q_discussed")}</button>
+         <span class="small muted">${t("q_reward_hint")}</span></div>`);
+  }
+  if (q.status === "done") act = `<blockquote class="q-a">${esc(q.answer)}</blockquote><p class="small q-ok">${q.reaction || "❤️"} ${t("q_done")}</p>`;
+  return `<div class="quest st-${q.status}"><div class="q-head">${famAva({ nick: q.from_nick, relation: q.from_rel }, Math.max(from, 0), "sm")}
+      <span class="small muted grow">${esc(q.from_nick)} → ${esc(q.kid_nick)}, ${t("ch_short", { n: q.chapter_n })}</span>
+      <span class="q-st">${Q_ICON[q.status]} ${t("q_st_" + q.status)}</span></div>
+    <p class="q-q">${esc(q.question)}</p>${act}</div>`;
+}
+
+// карточка ребёнка для взрослого (+ форма семейного задания)
+function kidPanel(fd, m, withForm = true) {
+  const k = m.kid, tp = k.tulpar;
+  const left = tp.next_at !== null ? tp.next_at - tp.passed : 0;
+  const mine = fd.quests.filter((q) => q.kid_id === m.id);
+  const asked = new Set(mine.map((q) => q.chapter_n));
+  const chs = fd.book.chapters.filter((c) => c.n <= m.at && !asked.has(c.n));
+  const pick = [...chs].reverse().find((c) => m.passed_list.includes(c.n)) || chs[chs.length - 1];
+  return `<section class="card kidp" data-kid="${m.id}">
+    <div class="kid-top">
+      <div class="kid-horse">${tulparSVG(tp.level, 120, { tight: true, id: "kid" + m.id + (withForm ? "f" : "h") })}</div>
+      <div class="grow">
+        <div class="small muted">${t("kid_reads", { nick: esc(m.nick) })}${k.group ? ", " + esc(k.group) : ""}</div>
+        <h2 class="kid-book">${esc(fd.book.title)}</h2>
+        <p class="kid-ch">${k.done ? t("book_done") : t("kid_on", { n: k.chapter.n, title: esc(k.chapter.title) })}</p>
+        <div class="h-prog"><span>${t("chapters_done", { n: m.passed, total: k.total })}</span><div class="bar"><i style="width:${k.pct}%"></i></div></div>
+      </div></div>
+    <div class="kid-stats">
+      <div><b>${esc(tp.name)}</b><span>${esc(tTulpar(tp.level))}${tp.next_at !== null ? ". " + t("to_next", { name: tp.next_name, n: left }) : ""}</span></div>
+      <div><b>🔥 ${m.streak}</b><span>${t("kid_streak")}</span></div>
+      <div><b>${k.trust.map((x) => x.trust).join(", ") || "—"}</b><span>${t("kid_trust")}</span></div>
+      <div><b>🪶 ${tp.family}</b><span>${tp.family_to_step ? t("kid_fam_left", { n: tp.family_to_step }) : t("kid_fam_max")}</span></div>
+    </div>
+    ${withForm ? `<div class="q-form">
+      <h3>${t("q_t", { nick: esc(m.nick) })}</h3>
+      <p class="small muted">${t("q_how")}</p>
+      ${pick ? `<select class="q-ch" aria-label="${t("fam_note_ch")}">${chs.map((c) => `<option value="${c.n}" ${c === pick ? "selected" : ""}>${esc(c.title)}${m.passed_list.includes(c.n) ? "" : " (" + t("q_not_yet") + ")"}</option>`).join("")}</select>
+      <div class="q-sugg"></div>
+      <div class="row"><input type="text" class="grow q-text" maxlength="300" placeholder="${t("q_ph")}">
+        <button class="btn gold q-ask">${t("q_ask")}</button></div>` : `<p class="small muted">${t("q_all_asked")}</p>`}
+    </div>
+    <div class="quests">${mine.map((q) => questItem(q, fd)).join("")}</div>` : ""}
+  </section>`;
+}
+
+// подсказки вопросов к выбранной главе + кнопки задания
+function bindQuests(fd, rerender) {
+  $$(".kidp").forEach((card) => {
+    const kid = Number(card.dataset.kid), sel = $(".q-ch", card);
+    if (!sel) return;
+    const loadSugg = async () => {
+      const s = await api(`/api/family/${uid}/suggest/${kid}/${sel.value}`).catch(() => ({ questions: [] }));
+      $(".q-sugg", card).innerHTML = s.questions.map((q) => `<button type="button" class="chip">${esc(q)}</button>`).join("");
+      $$(".q-sugg .chip", card).forEach((c) => (c.onclick = () => { $(".q-text", card).value = c.textContent; $(".q-text", card).focus(); }));
+    };
+    sel.onchange = loadSugg;
+    loadSugg();
+    $(".q-ask", card).onclick = async () => {
+      try { await api(`/api/family/${uid}/quest`, { kid, chapter_n: Number(sel.value), question: $(".q-text", card).value.trim() }); toast(t("q_sent")); rerender(); }
+      catch (e) { toast(e.message); }
+    };
+  });
+  $$("[data-answer]").forEach((b) => (b.onclick = async () => {
+    try { await api(`/api/family/${uid}/quest/${b.dataset.answer}/answer`, { answer: $("#qa" + b.dataset.answer).value.trim() }); toast(t("q_ans_ok")); rerender(); }
+    catch (e) { toast(e.message); }
+  }));
+  $$("[data-done]").forEach((b) => (b.onclick = async () => {
+    try {
+      const r = await api(`/api/family/${uid}/quest/${b.dataset.done}/done`, { reaction: "❤️" });
+      const q = fd.quests.find((x) => x.id === Number(b.dataset.done));
+      await rerender();
+      confetti();
+      famSheet(`<div class="q-win"><div class="ava ${r.tulpar_grew ? "grew" : ""}">${tulparSVG(r.tulpar.level, 150, { tight: true, id: "win" })}</div>
+        <h2>${r.tulpar_grew ? t("q_grew", { nick: esc(q.kid_nick), name: esc(r.tulpar.name) }) : t("q_win", { nick: esc(q.kid_nick) })}</h2>
+        <div class="rewards"><span>${esc(q.kid_nick)}: ${statIcon("star")} +${r.kid.points} ${statIcon("coin")} +${r.kid.tokens}</span><span>${t("q_you")}: ${statIcon("star")} +${r.me.points}</span></div>
+        <p class="small">🪶 ${r.tulpar.family_to_step ? t("kid_fam_left", { n: r.tulpar.family_to_step }) : t("kid_fam_max")}</p>
+        ${r.kid.badge ? `<div class="badge">${medal("family", true, 52)}<div><b>${t("new_badge")}: ${esc(tBadge("family")[0])}</b><div class="small">${esc(tBadge("family")[1])}</div></div></div>` : ""}</div>`);
+    } catch (e) { toast(e.message); }
+  }));
+}
+
+// для ребёнка на главной: вопросы от семьи, которые ждут ответа
+function kidQuestsCard(fd) {
+  const open = (fd?.quests || []).filter((q) => q.kid_id === uid && q.status !== "done");
+  if (!open.length) return "";
+  return `<div class="card kq-card" id="kq"><h3>👨‍👩‍👧 ${t("q_for_you")}</h3>${open.map((q) => questItem(q, fd)).join("")}</div>`;
+}
+
+// для взрослого на главной: короткая карточка ребёнка (тап — страница семьи с заданием)
+function kidsHome(fd) {
+  const kids = (fd?.members || []).filter((m) => m.kid);
+  if (!isAdult() || !kids.length) return "";
+  return `<div class="kids-home">${kids.map((m) => `<a href="#/family" class="kid-link">${kidPanel(fd, m, false)}</a>`).join("")}</div>`;
 }

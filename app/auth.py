@@ -82,6 +82,14 @@ def logout(body: Logout):
 DEMO = {"student": "Айгерим", "parent": "Мама Сауле", "teacher": "Учитель Гульнара"}
 
 
+@router.post("/demo-reset")
+def demo_reset():
+    """Кнопка «Сбросить демо»: демо-семья снова как в начале защиты (чужие аккаунты не трогаем)."""
+    from app import seed
+    seed.reset_demo_family()
+    return {"ok": True}
+
+
 @router.post("/demo/{role}")
 def demo(role: str):
     """Демо-вход в один клик: готовый ученик с прогрессом и семьёй, мама из этой семьи или учитель 8 «А»."""

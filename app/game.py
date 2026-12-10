@@ -27,7 +27,12 @@ ACHIEVEMENTS = {
     "battle": ("Чемпион битвы", "Победа в битве классов"),
     "tulpar": ("Крылья тұлпара", "Тұлпар обрёл крылья"),
     "together": ("Читаем вместе", "Ты и кто-то из семьи прочитали одну главу"),
+    "family": ("Читающая семья", "Обсудили главу с семьёй"),
 }
+
+# Семейные задания тоже кормят тұлпара: 2 обсуждённых вопроса = +1 шаг, но не больше 3 шагов,
+# чтобы главным «кормом» оставалось чтение и проверка глав.
+FAMILY_PER_STEP, FAMILY_MAX_STEPS = 2, 3
 
 
 def trust_index(check: dict, read_seconds: int, mode: str, words: int) -> dict:
@@ -52,11 +57,24 @@ def trust_index(check: dict, read_seconds: int, mode: str, words: int) -> dict:
     return {"trust": total, "parts": parts, "passed": total >= PASS_TRUST, "flag": flag}
 
 
-def tulpar(passed: int) -> dict:
-    lvl = [l for l in TULPAR_LEVELS if passed >= l[0]][-1]
-    nxt = next((l for l in TULPAR_LEVELS if l[0] > passed), None)
-    return {"level": TULPAR_LEVELS.index(lvl), "name": lvl[1], "ru": lvl[2], "passed": passed,
+def tulpar(passed: int, family_done: int = 0) -> dict:
+    """passed — пройденные главы, family_done — обсуждённые семейные задания. Шаги = главы + семейный бонус."""
+    bonus = min(FAMILY_MAX_STEPS, family_done // FAMILY_PER_STEP)
+    steps = passed + bonus
+    lvl = [l for l in TULPAR_LEVELS if steps >= l[0]][-1]
+    nxt = next((l for l in TULPAR_LEVELS if l[0] > steps), None)
+    return {"level": TULPAR_LEVELS.index(lvl), "name": lvl[1], "ru": lvl[2], "passed": steps,
+            "chapters": passed, "family": family_done, "family_steps": bonus,
+            "family_to_step": (FAMILY_PER_STEP - family_done % FAMILY_PER_STEP) if bonus < FAMILY_MAX_STEPS else None,
             "next_at": nxt[0] if nxt else None, "next_name": nxt[1] if nxt else None}
+
+
+def family_done(user_id: int) -> int:
+    return db.one("SELECT COUNT(*) c FROM family_quests WHERE kid_id=? AND status='done'", user_id)["c"]
+
+
+def tulpar_of(user_id: int) -> dict:
+    return tulpar(passed_count(user_id), family_done(user_id))
 
 
 def grant(user_id: int, code: str) -> bool:
@@ -89,7 +107,7 @@ def reward(user_id: int, book_id: str, n: int, result: dict, mode: str, voice: b
     today = today or dt.date.today()
     user = db.one("SELECT * FROM users WHERE id=?", user_id)
     new_badges = []
-    before = tulpar(passed_count(user_id))
+    before = tulpar_of(user_id)
     streak = update_streak(user, today)
     mult = 1.5 if streak >= 7 else 1.2 if streak >= 3 else 1.0
     points = round((10 + result["trust"] // 20 + (2 if prediction_score >= .5 else 0)) * mult)
@@ -110,7 +128,7 @@ def reward(user_id: int, book_id: str, n: int, result: dict, mode: str, voice: b
     fakes = db.one("SELECT COUNT(*) c FROM attempts WHERE user_id=? AND details LIKE '%\"fake_ok\": true%'",
                    user_id)["c"]
     checks["fakehunter"] = fakes >= 3
-    after = tulpar(passed_count(user_id))
+    after = tulpar_of(user_id)
     checks["tulpar"] = after["name"] == "Тұлпар"
     for code, ok in checks.items():
         if ok and grant(user_id, code):

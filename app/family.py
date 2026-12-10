@@ -8,6 +8,13 @@
      и записки к главам («Мне тоже понравилась эта глава!»).
   5. Если двое из семьи прошли одну и ту же главу — значок «Читаем вместе» и бонусный жетон.
 
+Плот-твист «Кітап оқитын әулет» — режим взрослого и семейное задание:
+  6. «Кто сейчас с телефоном?» — переключение между членами семьи в один тап (с ПИН, если он задан).
+  7. Взрослый видит ребёнка: книгу, главу, прогресс, тұлпара, серию дней, индекс доверия последних глав.
+  8. Семейное задание по главе: взрослый задаёт вопрос → ребёнок отвечает (только после проверки этой главы)
+     → взрослый отмечает «Обсудили вместе» → ребёнку +10 баллов и +1 жетон, взрослому +5 баллов,
+     значок «Читающая семья», а каждые 2 обсуждённых задания = +1 шаг тұлпара (game.tulpar).
+
 Родитель видит только свою семью: прогресс, но не ответы в проверках и не чужих детей.
 """
 from __future__ import annotations
@@ -82,7 +89,7 @@ def family_info(uid: int, lang: str = "ru", today: dt.date | None = None):
     book = books.get(f["book_id"])
     total = len(book["chapters"])
     members = []
-    for m in db.all_("SELECT id, nick, role, relation, streak FROM users WHERE family_id=? ORDER BY id", f["id"]):
+    for m in db.all_("SELECT id, nick, role, relation, streak, pin_hash IS NOT NULL has_pin FROM users WHERE family_id=? ORDER BY id", f["id"]):
         rows = db.all_("SELECT chapter_n, status, passed_at FROM progress WHERE user_id=? AND book_id=?",
                        m["id"], f["book_id"])
         passed = sorted(r["chapter_n"] for r in rows if r["status"] == "passed")
@@ -103,6 +110,9 @@ def family_info(uid: int, lang: str = "ru", today: dt.date | None = None):
     talk_n = max(by_ch) if by_ch else 1
     chapters = translations.book_item({"id": book["id"], "title": book["title"],
                                        "chapters": [{"n": c["n"], "title": c["title"]} for c in book["chapters"]]}, lang)
+    for m in members:
+        if m["role"] == "student":
+            m["kid"] = kid_view(m, f["book_id"], chapters["chapters"])
     notes = db.all_("""SELECT n.id, n.chapter_n, n.text, n.emoji, n.created, u.nick, u.relation, u.id uid
                        FROM family_notes n JOIN users u ON u.id=n.user_id
                        WHERE n.family_id=? AND n.book_id=? ORDER BY n.id DESC LIMIT 30""", f["id"], f["book_id"])
@@ -115,7 +125,163 @@ def family_info(uid: int, lang: str = "ru", today: dt.date | None = None):
         "together": together,
         "talk": {"n": talk_n, "q": talk_question(f["book_id"], talk_n, lang)},
         "notes": notes,
+        "quests": quests_of(f["id"], f["book_id"], chapters["chapters"]),
+        "demo": f["code"] == DEMO_CODE,
     }
+
+
+DEMO_CODE = "DEM-777"  # демо-семья для защиты (app/seed.py)
+
+
+# ---------------- режим взрослого: что видно о ребёнке ----------------
+def kid_view(m: dict, book_id: str, chapters: list[dict]) -> dict:
+    """Карточка ребёнка для взрослого: где он в книге, как растёт тұлпар, насколько честно читает."""
+    total = len(chapters)
+    at = m["at"]
+    last = db.all_("""SELECT chapter_n, trust FROM progress WHERE user_id=? AND book_id=? AND status='passed'
+                      ORDER BY chapter_n DESC LIMIT 3""", m["id"], book_id)
+    u = db.one("SELECT last_read_date, group_id FROM users WHERE id=?", m["id"])
+    group = db.one("SELECT name FROM groups WHERE id=?", u["group_id"]) if u["group_id"] else None
+    done = m["passed"] >= total
+    return {"group": group["name"] if group else "", "total": total, "done": done,
+            "chapter": {"n": at, "title": chapters[at - 1]["title"]},
+            "pct": round(100 * m["passed"] / total), "tulpar": game.tulpar_of(m["id"]),
+            "last_read": u["last_read_date"], "trust": last}
+
+
+# ---------------- семейное задание: вопрос взрослого по главе ----------------
+def quests_of(family_id: int, book_id: str, chapters: list[dict]) -> list[dict]:
+    rows = db.all_("""SELECT q.*, a.nick from_nick, a.relation from_rel, k.nick kid_nick
+                      FROM family_quests q JOIN users a ON a.id=q.from_id JOIN users k ON k.id=q.kid_id
+                      WHERE q.family_id=? AND q.book_id=? ORDER BY q.id DESC""", family_id, book_id)
+    for q in rows:
+        q["chapter_title"] = chapters[q["chapter_n"] - 1]["title"] if q["chapter_n"] <= len(chapters) else ""
+        q["can_answer"] = chapter_passed(q["kid_id"], book_id, q["chapter_n"])
+    return rows
+
+
+def chapter_passed(uid: int, book_id: str, n: int) -> bool:
+    return db.one("SELECT 1 FROM progress WHERE user_id=? AND book_id=? AND chapter_n=? AND status='passed'",
+                  uid, book_id, n) is not None
+
+
+def same_family(uid: int, other: int) -> dict:
+    f = family_of(uid)
+    o = db.one("SELECT * FROM users WHERE id=?", other)
+    if not f or not o or o["family_id"] != f["id"]:
+        raise HTTPException(404, "Этот человек не в вашей семье")
+    return f
+
+
+@router.get("/{uid}/suggest/{kid}/{n}")
+def suggest(uid: int, kid: int, n: int, lang: str = "ru"):
+    """Подсказки взрослому: готовые вопросы к главе (можно отправить как есть или поправить)."""
+    f = same_family(uid, kid)
+    out = []
+    q = TALK.get(f["book_id"], {}).get(str(n))
+    if q:
+        out.append(q.get(lang) or q["ru"])
+    pack = db.one("SELECT data FROM packs WHERE book_id=? AND chapter_n=?", f["book_id"], n)
+    if pack:
+        out.append(json.loads(pack["data"])["open"]["q"])
+    return {"questions": list(dict.fromkeys(out))}
+
+
+class Ask(BaseModel):
+    kid: int
+    chapter_n: int = Field(ge=1, le=200)
+    question: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/{uid}/quest")
+def ask(uid: int, body: Ask):
+    """Шаг 1: взрослый задаёт ребёнку вопрос по главе."""
+    f = same_family(uid, body.kid)
+    if uid == body.kid:
+        raise HTTPException(400, "Вопрос задаёт взрослый ребёнку")
+    if body.chapter_n > len(books.get(f["book_id"])["chapters"]):
+        raise HTTPException(404, "Нет такой главы")
+    if db.one("SELECT 1 FROM family_quests WHERE kid_id=? AND book_id=? AND chapter_n=?",
+              body.kid, f["book_id"], body.chapter_n):
+        raise HTTPException(409, "К этой главе вопрос уже задан")
+    qid = db.run("INSERT INTO family_quests(family_id, kid_id, from_id, book_id, chapter_n, question) VALUES (?,?,?,?,?,?)",
+                 f["id"], body.kid, uid, f["book_id"], body.chapter_n, body.question.strip())
+    return {"id": qid, "status": "asked"}
+
+
+def quest(qid: int) -> dict:
+    q = db.one("SELECT * FROM family_quests WHERE id=?", qid)
+    if not q:
+        raise HTTPException(404, "Задание не найдено")
+    return q
+
+
+class Answer(BaseModel):
+    answer: str = Field(min_length=2, max_length=1000)
+
+
+@router.post("/{uid}/quest/{qid}/answer")
+def answer(uid: int, qid: int, body: Answer):
+    """Шаг 2: ребёнок отвечает — но только когда прошёл проверку этой главы (значит, правда прочитал)."""
+    q = quest(qid)
+    if q["kid_id"] != uid:
+        raise HTTPException(403, "Ответить может только тот, кому задан вопрос")
+    if not chapter_passed(uid, q["book_id"], q["chapter_n"]):
+        raise HTTPException(409, "Сначала прочитай главу и пройди проверку — потом ответь")
+    if q["status"] == "done":
+        raise HTTPException(409, "Это задание уже выполнено")
+    db.run("UPDATE family_quests SET answer=?, status='answered', answered_at=CURRENT_TIMESTAMP WHERE id=?",
+           body.answer.strip(), qid)
+    return {"ok": True, "status": "answered"}
+
+
+class Discussed(BaseModel):
+    reaction: str = Field(default="❤️", max_length=8)
+
+
+KID_POINTS, KID_TOKENS, ADULT_POINTS = 10, 1, 5
+
+
+@router.post("/{uid}/quest/{qid}/done")
+def discussed(uid: int, qid: int, body: Discussed):
+    """Шаг 3: взрослый отмечает «Обсудили вместе» — награда ребёнку, взрослому и рост тұлпара."""
+    q = quest(qid)
+    same_family(uid, q["kid_id"])
+    if uid == q["kid_id"]:
+        raise HTTPException(403, "Отметить «Обсудили» может взрослый")
+    if q["status"] != "answered":
+        raise HTTPException(409, "Ребёнок ещё не ответил" if q["status"] == "asked" else "Уже отмечено")
+    before = game.tulpar_of(q["kid_id"])
+    db.run("UPDATE family_quests SET status='done', reaction=?, done_at=CURRENT_TIMESTAMP WHERE id=?", body.reaction, qid)
+    db.run("UPDATE users SET points=points+?, tokens=tokens+? WHERE id=?", KID_POINTS, KID_TOKENS, q["kid_id"])
+    db.run("UPDATE users SET points=points+? WHERE id=?", ADULT_POINTS, uid)
+    badge = game.grant(q["kid_id"], "family")
+    game.grant(uid, "family")
+    after = game.tulpar_of(q["kid_id"])
+    if after["name"] == "Тұлпар":
+        game.grant(q["kid_id"], "tulpar")
+    return {"kid": {"points": KID_POINTS, "tokens": KID_TOKENS, "badge": badge},
+            "me": {"points": ADULT_POINTS}, "tulpar": after, "tulpar_grew": after["level"] > before["level"]}
+
+
+# ---------------- «Кто сейчас с телефоном?» ----------------
+class Switch(BaseModel):
+    to: int
+    pin: str = Field(default="", pattern=r"^(\d{4})?$")
+
+
+@router.post("/{uid}/switch")
+def switch(uid: int, body: Switch):
+    """Один телефон на всю семью: переключаемся на другого члена семьи. Если у него есть ПИН — нужен ПИН."""
+    same_family(uid, body.to)
+    target = db.one("SELECT id, nick, pin_hash FROM users WHERE id=?", body.to)
+    if target["pin_hash"]:
+        if not body.pin:
+            raise HTTPException(428, "Нужен ПИН")
+        if not auth.pin_ok(body.pin, target["pin_hash"]):
+            raise HTTPException(403, "Неверный ПИН")
+        return {"uid": target["id"], "token": auth.new_session(target["id"])}
+    return {"uid": target["id"], "token": ""}
 
 
 # ---------------- создать / войти / выйти ----------------
@@ -234,6 +400,10 @@ def on_pass(uid: int, book_id: str, n: int, lang: str = "ru") -> dict | None:
                        WHERE u.family_id=? AND u.id<>? AND p.book_id=? AND p.chapter_n=? AND p.status='passed'""",
                     f["id"], uid, book_id, n)
     out = {"with": [m["nick"] for m in mates], "bonus": 0, "badge": False, "talk": talk_question(book_id, n, lang)}
+    q = db.one("""SELECT q.id, q.question, u.nick, u.relation FROM family_quests q JOIN users u ON u.id=q.from_id
+                  WHERE q.kid_id=? AND q.book_id=? AND q.chapter_n=? AND q.status='asked'""", uid, book_id, n)
+    if q:
+        out["quest"] = q  # «Мама ждёт ответа на вопрос по этой главе» — теперь можно ответить
     if mates:
         out["bonus"] = 1
         db.run("UPDATE users SET tokens=tokens+1 WHERE id=?", uid)

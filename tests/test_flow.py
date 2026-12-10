@@ -167,3 +167,72 @@ def test_pin_login_and_guard():
     d = c.post("/api/demo/student").json()
     assert c.get(f"/api/me/{d['uid']}").json()["user"]["nick"] == "Айгерим"  # демо открыт без ПИН
     assert c.get(f"/api/family/{d['uid']}").json()["family"]["code"] == "DEM-777"
+
+
+def test_family_quest_grows_tulpar():
+    """Плот-твист: мама задаёт вопрос по главе → ребёнок отвечает только после проверки →
+    «Обсудили вместе» → награды, значок «Читающая семья», 2 задания = +1 шаг тұлпара."""
+    kid = new_student("Сын_Квест")
+    c.post(f"/api/books/{BOOK}/start", json={"uid": kid})
+    code = c.post(f"/api/family/{kid}/create", json={}).json()["family"]["code"]
+    j = c.post("/api/family/join", json={"code": code, "nick": "Папа Квест", "relation": "dad", "pin": "5555"}).json()
+    dad = j["uid"]
+    TOKENS[dad] = j["token"]
+
+    as_user(dad)
+    fam = c.get(f"/api/family/{dad}").json()
+    k = next(m for m in fam["members"] if m["id"] == kid)
+    assert k["kid"]["chapter"]["n"] == 1 and k["kid"]["tulpar"]["name"] == "Құлын"  # взрослый видит ребёнка
+    assert c.get(f"/api/family/{dad}/suggest/{kid}/1").json()["questions"]
+    q1 = c.post(f"/api/family/{dad}/quest", json={"kid": kid, "chapter_n": 1, "question": "Что сказал отец Гринёву?"}).json()["id"]
+    assert c.post(f"/api/family/{dad}/quest", json={"kid": kid, "chapter_n": 1, "question": "Ещё раз?"}).status_code == 409
+
+    as_user(kid)
+    assert c.post(f"/api/family/{kid}/quest/{q1}/answer", json={"answer": "Береги честь"}).status_code == 409  # сначала проверка
+    res = pass_chapter(kid)
+    assert res["family"]["quest"]["id"] == q1  # на экране результата: «папа ждёт ответа»
+    assert c.post(f"/api/family/{kid}/quest/{q1}/answer", json={"answer": "Береги честь смолоду"}).status_code == 200
+    assert c.post(f"/api/family/{kid}/quest/{q1}/done", json={}).status_code == 403  # сам себе не засчитать
+
+    before = c.get(f"/api/me/{kid}").json()["user"]  # чужой профиль с ПИН папе не открыть — смотрим от ребёнка
+    as_user(dad)
+    r = c.post(f"/api/family/{dad}/quest/{q1}/done", json={"reaction": "❤️"}).json()
+    assert r["kid"]["badge"] and r["tulpar"]["family"] == 1 and not r["tulpar_grew"]
+    as_user(kid)
+    after = c.get(f"/api/me/{kid}").json()
+    as_user(dad)
+    assert after["user"]["points"] == before["points"] + 10 and after["user"]["tokens"] == before["tokens"] + 1
+    assert c.post(f"/api/family/{dad}/quest/{q1}/done", json={}).status_code == 409
+
+    # второе задание: Құлын (1 глава) + семейный шаг = 2 шага → Жабағы
+    as_user(kid)
+    pass_chapter(kid, 2)
+    as_user(dad)
+    q2 = c.post(f"/api/family/{dad}/quest", json={"kid": kid, "chapter_n": 1 + 1, "question": "Кто такой вожатый?"}).json()["id"]
+    as_user(kid)
+    c.post(f"/api/family/{kid}/quest/{q2}/answer", json={"answer": "Таинственный проводник"})
+    as_user(dad)
+    r = c.post(f"/api/family/{dad}/quest/{q2}/done", json={}).json()
+    assert r["tulpar"]["family_steps"] == 1 and r["tulpar"]["passed"] == 3
+
+    # переключение «кто с телефоном»: на ребёнка с ПИН — только с ПИН
+    assert c.post(f"/api/family/{dad}/switch", json={"to": kid}).status_code == 428
+    assert c.post(f"/api/family/{dad}/switch", json={"to": kid, "pin": "0000"}).status_code == 403
+    sw = c.post(f"/api/family/{dad}/switch", json={"to": kid, "pin": "1234"}).json()
+    assert sw["uid"] == kid and sw["token"]
+
+
+def test_demo_family_reset():
+    """Демо-семья: 5 человек, у Айгерим одно обсуждённое задание; сброс возвращает всё как было."""
+    as_user(None)
+    mom = c.post("/api/demo/parent").json()["uid"]
+    fam = c.get(f"/api/family/{mom}").json()
+    assert len(fam["members"]) == 5 and fam["demo"] and fam["quests"][0]["status"] == "done"
+    kid = next(m for m in fam["members"] if m["kid"])["id"]
+    c.post(f"/api/family/{mom}/quest", json={"kid": kid, "chapter_n": 3, "question": "Каким был капитан Миронов?"})
+    assert len(c.get(f"/api/family/{mom}").json()["quests"]) == 2
+    c.post("/api/demo-reset", json={})
+    mom = c.post("/api/demo/parent").json()["uid"]
+    assert len(c.get(f"/api/family/{mom}").json()["quests"]) == 1
+    sw = c.post(f"/api/family/{mom}/switch", json={"to": next(m for m in c.get(f"/api/family/{mom}").json()["members"] if m["kid"])["id"]}).json()
+    assert c.get(f"/api/me/{sw['uid']}").json()["tulpar"]["family"] == 1

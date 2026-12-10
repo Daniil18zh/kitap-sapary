@@ -108,6 +108,7 @@ const MEDAL_ICONS = {
   book: '<path d="M4 20V10h3V7h3v3h4V7h3v3h3v10zM10 20v-4a2 2 0 0 1 4 0v4M12 7V3l4 1.5L12 6"/>',
   battle: '<path d="M4 4l10 10M20 4L10 14M14 14l2 2-2 2-2-2M10 14l-2 2 2 2 2-2M5 19l2-2M19 19l-2-2"/>',
   tulpar: '<path d="M3 16c3-1 6-4 8-8 1 3 0 6-2 8M11 8c3-3 7-4 10-3-2 1-3 3-3 5 2 0 3 1 3 2-3 1-6 0-8-1"/>',
+  family: '<path d="M3 11l9-7 9 7M5 9.5V20h14V9.5"/><path d="M12 18.5s-3.5-2.2-3.5-4.5a1.8 1.8 0 0 1 3.5-.6 1.8 1.8 0 0 1 3.5.6c0 2.3-3.5 4.5-3.5 4.5z"/>',
   together: '<circle cx="8" cy="8" r="3"/><circle cx="16.5" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.2-6 5-6s5 2.7 5 6M12.5 20c.2-2.8 1.9-5 4-5s3.8 2.2 4 5"/>',
 };
 function medal(code, got = true, size = 56) {

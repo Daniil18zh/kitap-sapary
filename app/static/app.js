@@ -289,11 +289,14 @@ async function viewHome() {
         <a class="h-next" href="${go}" style="text-decoration:none">${done ? t("book_done") : esc(nextName)}</a>
         <div class="h-prog"><span>${t("chapters_done", { n: passed, total: b.chapters.length })}</span><div class="bar"><i style="width:${(100 * passed) / b.chapters.length}%"></i></div></div>
         <a class="btn gold" href="${go}">${done ? t("open_map") : passed ? t("read_on") : t("start_reading")}</a>
+        ${(() => { const q = (fam.quests || []).find((x) => x.kid_id === uid && x.status === "asked");
+          return q ? `<button class="h-ask" id="hAsk">❓ ${t("q_hero", { nick: esc(q.from_nick), n: q.chapter_n })}</button>` : ""; })()}
       </div>
       <p class="h-sub"><b>${t("tap_book_t")}</b><span>${t("tap_book")}</span></p>
     </section>
+    ${kidsHome(fam)}
     <div class="home-grid">
-      <div class="fam-slot">${famCard(fam)}</div>
+      <div class="fam-slot">${kidQuestsCard(fam)}${famCard(fam)}</div>
       <div class="tp-slot">${tulparCard(ME.tulpar)}</div>
       <div class="card quote-card" id="quote">
         <h3>${t("quote_day")}</h3>
@@ -311,6 +314,8 @@ async function viewHome() {
       </div></div>
     </div>`;
   if (quote.solved || quote.tries >= 3) quoteDone(quote.solved, quote.tries);
+  bindQuests(fam, viewHome); // ответ на вопрос семьи прямо с главной
+  if ($("#hAsk")) $("#hAsk").onclick = () => { $("#kq").scrollIntoView({ behavior: "smooth", block: "center" }); $("#kq textarea")?.focus({ preventScroll: true }); };
   $$("#quote .opt").forEach((btn) => (btn.onclick = async () => {
     const r = await api(`/api/quote/${uid}`, { choice: Number(btn.dataset.i) });
     btn.classList.add(r.ok ? "right" : "wrong");

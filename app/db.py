@@ -66,6 +66,12 @@ CREATE TABLE IF NOT EXISTS family_notes (
   id INTEGER PRIMARY KEY, family_id INTEGER, user_id INTEGER, book_id TEXT, chapter_n INTEGER,
   text TEXT DEFAULT '', emoji TEXT DEFAULT '', created TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS family_quests (
+  id INTEGER PRIMARY KEY, family_id INTEGER, kid_id INTEGER, from_id INTEGER, book_id TEXT, chapter_n INTEGER,
+  question TEXT, answer TEXT DEFAULT '', reaction TEXT DEFAULT '', status TEXT DEFAULT 'asked',
+  created TEXT DEFAULT CURRENT_TIMESTAMP, answered_at TEXT, done_at TEXT,
+  UNIQUE (kid_id, book_id, chapter_n)
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY, user_id INTEGER, created TEXT DEFAULT CURRENT_TIMESTAMP
 );

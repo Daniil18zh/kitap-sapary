@@ -82,10 +82,9 @@ def me(uid: int):
     u["demo"] = not u.pop("pin_hash")  # «отпечаток» ПИН никогда не уходит в браузер; без ПИН — открытый демо-аккаунт
     u["interests"] = json.loads(u["interests"] or "[]")
     u["group"] = db.one("SELECT * FROM groups WHERE id=?", u["group_id"]) if u["group_id"] else None
-    passed = game.passed_count(uid)
     have = {a["code"]: a["at"] for a in db.all_("SELECT code, at FROM achievements WHERE user_id=?", uid)}
     return {
-        "user": u, "tulpar": game.tulpar(passed),
+        "user": u, "tulpar": game.tulpar_of(uid),
         "achievements": [{"code": c, "name": n, "desc": d, "got": c in have}
                          for c, (n, d) in game.ACHIEVEMENTS.items()],
         "week": game.personal_week(uid),
