@@ -258,4 +258,15 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+# PWA: сервис-воркер должен лежать в корне сайта, чтобы управлять всеми страницами
+@app.get("/sw.js")
+def service_worker():
+    return FileResponse(STATIC / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

@@ -11,6 +11,10 @@
     document.documentElement.dataset.theme = localStorage.getItem("theme") ||
       (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   </script>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Кітап Сапары">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -38,7 +42,10 @@
   <script src="/static/geo.js"></script>
   <script src="/static/oldmap.js"></script>
   <script src="/static/tulpar.js"></script>
+  <script src="/static/glossary.js"></script>
+  <script src="/static/tour.js"></script>
   <script src="/static/family.js"></script>
   <script src="/static/app.js"></script>
+  <script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));</script>
 </body>
 </html>

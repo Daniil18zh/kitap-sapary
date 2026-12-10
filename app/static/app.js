@@ -316,6 +316,7 @@ async function viewHome() {
     </div>`;
   if (quote.solved || quote.tries >= 3) quoteDone(quote.solved, quote.tries);
   bindQuests(fam, viewHome); // ответ на вопрос семьи прямо с главной
+  setTimeout(() => location.hash.startsWith("#/home") && startTour(), 1300); // первый вход — тур за 30 секунд (после появления книг)
   if ($("#hAsk")) $("#hAsk").onclick = () => { $("#kq").scrollIntoView({ behavior: "smooth", block: "center" }); $("#kq textarea")?.focus({ preventScroll: true }); };
   $$("#quote .opt").forEach((btn) => (btn.onclick = async () => {
     const r = await api(`/api/quote/${uid}`, { choice: Number(btn.dataset.i) });
@@ -460,6 +461,9 @@ async function viewRead(bookId, n) {
   d.reactions.forEach((r) => (rxByPara[r.para] = (rxByPara[r.para] || []).concat(r)));
   const chName = d.chapter.title.split(". ").slice(1).join(". ") || d.chapter.title;
   const firstText = d.chapter.paragraphs.length > 1 ? 1 : 0; // первый абзац у Пушкина — эпиграф
+  // словарик старинных слов: только в оригинальном русском тексте «Капитанской дочки»
+  const gloss = bookId === "kapitanskaya-dochka" && d.chapter.text_lang === "ru" ? new Set() : null;
+  const para = (p) => (gloss ? glossMark(esc(p), gloss) : esc(p));
   app.innerHTML = `
     <div class="read-prog" aria-hidden="true"><i id="readProg"></i></div>
     <header class="ch-open">
@@ -481,8 +485,8 @@ async function viewRead(bookId, n) {
       <div class="row"><input type="text" id="pred" class="grow" maxlength="300" placeholder="${t("predict_ph")}" value="${esc(d.progress.prediction || "")}">
       <button class="btn ghost" id="psave">${t("save")}</button></div></div>
     ${paper ? `<div class="card"><h3>📖 ${t("mode_paper")}</h3><p>${t("paper_hint")}</p></div>` :
-      `<p class="small muted">${t("react_hint")}</p>
-       <div class="reader" id="reader" style="${readStyle()}">${d.chapter.paragraphs.map((p, i) => `<p data-i="${i}" id="p${i}" class="${i === 0 && firstText ? "epi" : i === firstText ? "drop" : ""}">${esc(p)}${rxHtml(rxByPara[i])}</p>`).join("")}</div>`}
+      `<p class="small muted">${t("react_hint")}${gloss ? " " + t("gl_hint") : ""}</p>
+       <div class="reader" id="reader" style="${readStyle()}">${d.chapter.paragraphs.map((p, i) => `<p data-i="${i}" id="p${i}" class="${i === 0 && firstText ? "epi" : i === firstText ? "drop" : ""}">${para(p)}${rxHtml(rxByPara[i])}</p>`).join("")}</div>`}
     <div id="famNotes"></div>
     <div class="readbar"><span class="timer" id="timer"></span><button class="btn gold grow" id="done">${t("read_done")}</button></div>`;
   const tick = () => {
@@ -511,7 +515,9 @@ async function viewRead(bookId, n) {
       onActivity: () => (lastAct = Date.now()),
     });
   }
-  if (!paper) $("#reader").onclick = (e) => { const p = e.target.closest("p[data-i]"); if (p) emoBar(p, bookId, n, d.mine); };
+  if (!paper) $("#reader").onclick = (e) => {
+    const g = e.target.closest(".gl"); if (g) { $(".emobar")?.remove(); glossPop(g); return; }
+    const p = e.target.closest("p[data-i]"); if (p) emoBar(p, bookId, n, d.mine); };
   famReaderBlock(bookId, n);
   bindReadPrefs();
   readProgress();
@@ -784,7 +790,8 @@ async function viewMe() {
       <p class="small muted">${t("best_streak", { n: u.best_streak })}</p></div>
     <div class="card"><h3>${t("settings")}</h3>
       <div class="set-row"><span>${t("language")}</span><div class="seg" id="lang"><button data-l="ru">Русский</button><button data-l="kk">Қазақша</button></div></div>
-      <div class="set-row"><span>${t("theme")}</span>${themeSeg()}</div></div>
+      <div class="set-row"><span>${t("theme")}</span>${themeSeg()}</div>
+      <div class="set-row"><span>${t("tour_t")}</span><button class="btn ghost sm" id="tourAgain">${t("tour_again")}</button></div></div>
     <div class="row wrap"><a class="btn gold grow" href="#/family">👨‍👩‍👧 ${t("fam_my")}</a>
       ${u.role === "parent" ? "" : `<a class="btn ghost grow" href="#/battle">${icon("swords", 18)} ${t("battle")}</a>`}${u.role === "teacher" ? `<a class="btn ghost grow" href="#/teacher">${icon("teach", 18)} ${t("teacher")}</a>` : ""}</div>
     <details class="card credits"><summary>${t("credits")}</summary><p class="small muted">${t("credits_note")}</p>
@@ -793,6 +800,7 @@ async function viewMe() {
         <a class="small" href="${COVER_IMG[b.id].src}" target="_blank" rel="noopener">${t("credits_src")}: Wikimedia Commons</a></div></div>`).join("")}</details>
     <p style="text-align:center;margin-top:16px"><button class="btn ghost" id="out">${t("logout")}</button></p>`;
   bindLang(viewMe);
+  $("#tourAgain").onclick = () => { localStorage.removeItem("tour_done"); location.hash = "#/home"; };
   bindTheme(viewMe);
   $("#out").onclick = () => { signOut(); location.hash = "#/"; router(); };
 }

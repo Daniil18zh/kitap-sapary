@@ -25,8 +25,12 @@ def load_packs() -> int:
     return added
 
 
+SCHOOL = "Школа №35, Экибастуз"
+
+
 def demo_classes() -> None:
     """Три 8-х класса с учениками и прогрессом за неделю — чтобы лига выглядела живой на демо."""
+    db.run("UPDATE groups SET school=? WHERE school=?", SCHOOL, "Школа №12, Экибастуз")  # старые базы
     if db.one("SELECT 1 FROM groups"):
         return
     rnd = random.Random(42)
@@ -35,7 +39,7 @@ def demo_classes() -> None:
     nicks = ["Айгерим", "Нурсултан", "Дана", "Алихан", "Мадина", "Ерлан", "Аружан", "Тимур", "Камила",
              "Арман", "Жанель", "Данияр", "Сабина", "Ильяс", "Томирис", "Руслан", "Амина", "Батыр"]
     for name, (size, share) in plan.items():
-        gid = db.run("INSERT INTO groups(name, school) VALUES (?, 'Школа №12, Экибастуз')", name)
+        gid = db.run("INSERT INTO groups(name, school) VALUES (?, ?)", name, SCHOOL)
         for i in range(size):
             nick = f"{rnd.choice(nicks)}_{rnd.randint(10, 99)}"
             uid = db.run("INSERT INTO users(nick, group_id) VALUES (?,?)", nick, gid)

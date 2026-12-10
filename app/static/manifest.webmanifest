@@ -1,0 +1,17 @@
+{
+  "name": "Кітап Сапары — чтение как путешествие",
+  "short_name": "Кітап Сапары",
+  "description": "Читай «Капитанскую дочку» как квест: карта, тұлпар, семья и класс.",
+  "lang": "ru",
+  "start_url": "/#/home",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#14132b",
+  "theme_color": "#22204f",
+  "icons": [
+    { "src": "/static/img/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/img/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/static/img/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
