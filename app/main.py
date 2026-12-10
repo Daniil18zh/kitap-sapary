@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import battle, books, checker, db, extras, game, seed
+from app import battle, books, checker, db, extras, game, seed, translations
 from app.ai import ai
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -88,9 +88,17 @@ def me(uid: int):
 
 
 # ---------------- книги и чтение ----------------
+@app.get("/api/audio/{book_id}/{n}")
+def audio_files(book_id: str, n: int):
+    """Какие записи диктора есть для главы: {"ru": [1, 2], "kk": []} — номера голосов.
+    Файлы лежат в app/static/audio/<язык>/voice<номер>/<книга>/<глава>.mp3; добавили файл — он сразу виден."""
+    base = Path(__file__).parent / "static" / "audio"
+    return {lang: [v for v in (1, 2) if (base / lang / f"voice{v}" / book_id / f"{n}.mp3").is_file()] for lang in ("ru", "kk")}
+
+
 @app.get("/api/books")
-def list_books(uid: int | None = None):
-    out = books.hosted()
+def list_books(uid: int | None = None, lang: str = "ru"):
+    out = [translations.book_item(b, lang) for b in books.hosted()]
     for b in out:
         prog = {p["chapter_n"]: p for p in db.all_(
             "SELECT chapter_n, status, trust FROM progress WHERE user_id=? AND book_id=?", uid, b["id"])} if uid else {}
@@ -126,10 +134,10 @@ def progress_row(uid: int, book_id: str, n: int) -> dict:
 
 
 @app.get("/api/books/{book_id}/chapters/{n}")
-def read_chapter(book_id: str, n: int, uid: int):
+def read_chapter(book_id: str, n: int, uid: int, lang: str = "ru"):
     book = book_or_404(book_id)
     p = progress_row(uid, book_id, n)
-    ch = books.chapter(book_id, n)
+    ch = translations.chapter(book_id, books.chapter(book_id, n), lang)  # текст на языке интерфейса или оригинал
     pack = checker.get_pack(book_id, n)
     u = user_or_404(uid)
     # «Заметки на полях»: реакции одноклассников на абзацы
@@ -138,7 +146,8 @@ def read_chapter(book_id: str, n: int, uid: int):
                         GROUP BY r.para, r.emoji""", book_id, n, u["group_id"], u["group_id"])
     mine = {r["para"]: r["emoji"] for r in db.all_(
         "SELECT para, emoji FROM reactions WHERE user_id=? AND book_id=? AND chapter_n=?", uid, book_id, n)}
-    return {"book": {"id": book["id"], "title": book["title"], "author": book["author"],
+    tb = translations.book_item({"id": book["id"], "title": book["title"], "author": book["author"], "chapters": []}, lang)
+    return {"book": {"id": book["id"], "title": tb["title"], "author": tb["author"],
                      "total": len(book["chapters"])},
             "chapter": ch, "words": books.words(book_id, n), "progress": p,
             "teaser": pack["teaser"] if pack else None, "reactions": reacts, "mine": mine}

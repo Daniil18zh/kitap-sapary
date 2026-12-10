@@ -10,7 +10,7 @@ import re
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app import books, checker, db, game
+from app import books, checker, db, game, translations
 from app.ai import AIUnavailable, ai
 
 router = APIRouter(prefix="/api")
@@ -23,7 +23,7 @@ REC_SCHEMA = {"type": "object", "properties": {"picks": {"type": "array", "items
 
 
 @router.get("/recommend/{uid}")
-def recommend(uid: int):
+def recommend(uid: int, lang: str = "ru"):
     u = db.one("SELECT * FROM users WHERE id=?", uid)
     if not u:
         raise HTTPException(404, "Нет пользователя")
@@ -51,13 +51,13 @@ def recommend(uid: int):
                     b["why"], b["ai_why"] = why[b["id"]], True
         except AIUnavailable:
             pass
-    return top
+    return [translations.catalog_item(b, lang) | ({"why": b["why"]} if b["ai_why"] else {}) for b in top]
 
 
 @router.get("/catalog")
-def catalog_list():
+def catalog_list(lang: str = "ru"):
     """Каталог школьной программы (без текстов) — для подписей к обложкам."""
-    return [{k: b[k] for k in ("id", "title", "author", "lang", "grade", "tags", "about", "hosted") if k in b} for b in books.catalog()]
+    return [{k: b[k] for k in ("id", "title", "author", "lang", "grade", "tags", "about", "hosted") if k in b} for b in map(lambda x: translations.catalog_item(x, lang), books.catalog())]
 
 
 # ---------------- цитата дня (как Wordle: одна загадка на всех) ----------------
@@ -72,15 +72,19 @@ def quote_of_day(day: dt.date) -> dict:
     others = rnd.sample([c for c in full["chapters"] if c["n"] != ch["n"]], k=3)
     options = [c["title"] for c in others] + [ch["title"]]
     rnd.shuffle(options)
-    return {"day": day.isoformat(), "book": full["title"], "quote": quote, "options": options,
+    return {"day": day.isoformat(), "book": full["title"], "book_id": full["id"], "quote": quote, "options": options,
+            "option_n": [next(c["n"] for c in full["chapters"] if c["title"] == o) for o in options],
             "answer": options.index(ch["title"])}
 
 
 @router.get("/quote/{uid}")
-def quote_get(uid: int):
+def quote_get(uid: int, lang: str = "ru"):
     q = quote_of_day(dt.date.today())
     st = db.one("SELECT * FROM quote_answers WHERE user_id=? AND day=?", uid, q["day"]) or {"tries": 0, "solved": 0}
-    return {k: q[k] for k in ("day", "book", "quote", "options")} | {"tries": st["tries"], "solved": st["solved"]}
+    # цитата — из оригинала; название книги и варианты-главы показываем на языке интерфейса
+    book = translations.book_item({"id": q["book_id"], "title": q["book"], "chapters": []}, lang)["title"]
+    options = [translations.chapter_title(q["book_id"], n, o, lang) for n, o in zip(q["option_n"], q["options"])]
+    return {"day": q["day"], "book": book, "quote": q["quote"], "options": options, "tries": st["tries"], "solved": st["solved"]}
 
 
 class QuoteAnswer(BaseModel):

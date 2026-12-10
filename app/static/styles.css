@@ -579,4 +579,30 @@ a.chr:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
   .sh-act .btn { flex: 1; }
 }
 
+
+/* ---------- плеер «Слушать главу» (audio.js) ---------- */
+.player { position: sticky; top: 80px; z-index: 5; display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; margin-bottom: 16px;
+  border-radius: var(--r); background: var(--cap); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 0 0 1px var(--cap-line), var(--lift); }
+.pl-play { flex: none; width: 52px; height: 52px; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--ink); color: var(--bg); transition: transform .15s; }
+.pl-play:hover { transform: scale(1.05); }
+.pl-play.off { background: var(--surface-2); color: var(--muted); }
+.pl-mid { flex: 1; min-width: 0; }
+.pl-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 15px; }
+.pl-time { font: 600 13px var(--display); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.pl-bar { height: 8px; margin: 8px 0 10px; border-radius: 99px; background: var(--track); cursor: pointer; overflow: hidden; }
+.pl-bar i { display: block; height: 100%; width: 0; border-radius: 99px; background: linear-gradient(90deg, var(--gold), #ffd36e); transition: width .3s linear; }
+.pl-opts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.seg.sm button { padding: 5px 12px; font-size: 13px; }
+.pl-speed { border: 1.5px solid var(--line); background: var(--surface); border-radius: 999px; padding: 4px 12px; font: 700 13px var(--display); color: var(--ink); min-width: 52px; }
+.pl-note { margin-top: 8px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.reader p.speaking, .tr-sum.speaking { background: var(--gold-soft); box-shadow: inset 3px 0 0 var(--gold); }
+.tr-note { border-left: 4px solid var(--gold); }
+.tr-note > p { margin-bottom: 10px; }
+.tr-sum { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); transition: background .3s; }
+.tr-sum p { margin: 4px 0 0; font: 17px/1.55 var(--serif); }
+@media (max-width: 599px) { .player { top: 76px; padding: 12px; gap: 10px; } .pl-play { width: 46px; height: 46px; } }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.tr-sum .lbl2 { font: italic 15px var(--serif); color: var(--gold-text); }

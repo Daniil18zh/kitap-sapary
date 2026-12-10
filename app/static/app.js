@@ -40,6 +40,8 @@ function bindLang(after) {
 }
 
 async function api(path, body, method) {
+  // язык интерфейса уходит с каждым запросом — сервер вернёт книги, главы и описания на этом языке
+  if (body === undefined) path += (path.includes("?") ? "&" : "?") + "lang=" + LANG;
   const opts = body !== undefined ? { method: method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
@@ -98,6 +100,7 @@ const routes = {
 };
 async function router() {
   clearInterval(poll);
+  Player.stop(); // уходя со страницы чтения, выключаем озвучку
   document.body.classList.remove("stage");
   const [name, ...args] = (location.hash.replace(/^#\/?/, "") || "home").split("/");
   const open = name === "join"; // в битву можно войти без регистрации (например, жюри)
@@ -348,6 +351,9 @@ async function viewRead(bookId, n) {
   app.innerHTML = `
     ${backLink(`#/book/${bookId}`, d.book.title)}
     <h1>${esc(d.chapter.title)}</h1>
+    ${d.chapter.fallback ? `<div class="card tr-note"><p class="small"><b>${t("tr_missing_t")}</b> ${t("tr_missing")}</p>
+      ${d.chapter.summary ? `<div class="tr-sum" id="kkSum"><div class="lbl2">${t("tr_summary")}</div><p>${esc(d.chapter.summary)}</p></div>` : ""}</div>` : ""}
+    ${paper ? "" : `<div class="player" id="player"></div>`}
     ${d.teaser ? `<div class="card teaser"><div class="lbl2">${t("teaser_lbl")}</div><p>${esc(d.teaser)}</p></div>` : ""}
     <div class="card"><label class="lbl" style="margin-top:0" for="pred">🔮 ${t("predict")}</label>
       <div class="row"><input type="text" id="pred" class="grow" maxlength="300" placeholder="${t("predict_ph")}" value="${esc(d.progress.prediction || "")}">
@@ -372,6 +378,16 @@ async function viewRead(bookId, n) {
     if ($("#pred").value.trim()) await api(`/api/books/${bookId}/chapters/${n}/prediction`, { uid, text: $("#pred").value });
     location.hash = `#/check/${bookId}/${n}`;
   };
+  if (!paper) {
+    // озвучка: по-русски — оригинал главы, по-казахски — перевод, а если его нет — краткое изложение
+    const ruText = d.chapter.text_lang === "ru" ? d.chapter.paragraphs : d.chapter.original;
+    const kkText = d.chapter.text_lang === "kk" ? d.chapter.paragraphs : d.chapter.summary ? [d.chapter.summary] : null;
+    Player.mount($("#player"), {
+      bookId, n, texts: { ru: ruText, kk: kkText }, kkSummary: d.chapter.text_lang !== "kk",
+      para: (lang, i) => (lang === d.chapter.text_lang ? $("#p" + i) : lang === "kk" ? $("#kkSum") : null),
+      onActivity: () => (lastAct = Date.now()),
+    });
+  }
   if (!paper) $("#reader").onclick = (e) => { const p = e.target.closest("p[data-i]"); if (p) emoBar(p, bookId, n, d.mine); };
   const jump = sessionStorage.getItem("jump");
   if (jump) { sessionStorage.removeItem("jump"); const p = $("#p" + jump); if (p) { p.scrollIntoView({ block: "center" }); p.classList.add("flash"); } }
