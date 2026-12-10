@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import battle, books, checker, db, extras, game, seed, translations
+from app import battle, books, checker, db, extras, family, game, seed, translations
 from app.ai import ai
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -18,8 +18,10 @@ app = FastAPI(title="Кітап Сапары")
 db.init()
 seed.load_packs()      # банк вопросов, подготовленный заранее и проверенный валидатором
 seed.demo_classes()    # демо-классы для лиги (только если база пустая)
+seed.demo_family()     # демо-семья: ученица, мама и папа читают «Капитанскую дочку» вместе
 app.include_router(battle.router)
 app.include_router(extras.router)
+app.include_router(family.router)
 
 
 def user_or_404(uid: int) -> dict:
@@ -206,6 +208,7 @@ class CheckSubmit(BaseModel):
     open_answer: str = Field(default="", max_length=3000)
     voice: bool = False
     emotion: str = Field(default="", max_length=20)
+    lang: str = Field(default="ru", pattern="^(ru|kk)$")
 
 
 @app.post("/api/check/{check_id}")
@@ -231,6 +234,7 @@ def check_submit(check_id: str, body: CheckSubmit):
         pred = checker.score_prediction(p["prediction"] or "", pack)
         out["reward"] = game.reward(c["user_id"], c["book_id"], c["n"], result, p["mode"], body.voice, pred)
         out["prediction_score"] = pred
+        out["family"] = family.on_pass(c["user_id"], c["book_id"], c["n"], body.lang)
         nxt = c["n"] + 1
         nxt_pack = checker.get_pack(c["book_id"], nxt)
         out["next"] = {"n": nxt, "teaser": nxt_pack["teaser"] if nxt_pack else None} \

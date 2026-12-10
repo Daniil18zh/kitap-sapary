@@ -2,7 +2,8 @@
 
 Таблицы:
   groups      — класс или семья (группа совместного чтения)
-  users       — ученики и учителя
+  users       — ученики, учителя и родители (role=parent)
+  families, family_notes — «Семья»: общая книга и записки к главам
   progress    — какие главы открыты/пройдены, индекс доверия
   attempts    — каждая попытка проверки (для учителя и анти-списывания)
   packs       — банк вопросов к главе (генерирует ИИ, одобряет учитель)
@@ -57,6 +58,14 @@ CREATE TABLE IF NOT EXISTS tickets (
 CREATE TABLE IF NOT EXISTS quote_answers (
   user_id INTEGER, day TEXT, tries INTEGER DEFAULT 0, solved INTEGER DEFAULT 0, PRIMARY KEY (user_id, day)
 );
+CREATE TABLE IF NOT EXISTS families (
+  id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+  book_id TEXT DEFAULT 'kapitanskaya-dochka', weekly_goal INTEGER DEFAULT 0, created TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS family_notes (
+  id INTEGER PRIMARY KEY, family_id INTEGER, user_id INTEGER, book_id TEXT, chapter_n INTEGER,
+  text TEXT DEFAULT '', emoji TEXT DEFAULT '', created TEXT DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS battle_players (
   code TEXT, nick TEXT, score INTEGER DEFAULT 0, answers TEXT DEFAULT '{}', PRIMARY KEY (code, nick)
 );
@@ -73,6 +82,12 @@ def connect() -> sqlite3.Connection:
 def init() -> None:
     with connect() as con:
         con.executescript(SCHEMA)
+        # новые поля для «Семьи» — добавляем в старую базу, не теряя данные
+        cols = {r[1] for r in con.execute("PRAGMA table_info(users)")}
+        if "family_id" not in cols:
+            con.execute("ALTER TABLE users ADD COLUMN family_id INTEGER")
+        if "relation" not in cols:
+            con.execute("ALTER TABLE users ADD COLUMN relation TEXT")
 
 
 def one(sql: str, *args) -> dict | None:

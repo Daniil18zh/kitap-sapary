@@ -54,8 +54,47 @@ def demo_classes() -> None:
     db.run("INSERT INTO users(nick, group_id, role) VALUES ('Учитель Гульнара', 1, 'teacher')")
 
 
+
+DEMO_FAMILY_CODE = "DEM-777"
+
+
+def demo_family() -> None:
+    """Демо-семья для показа: Айгерим (8 «А») читает «Капитанскую дочку» вместе с мамой и папой.
+       Код семьи DEM-777 — им можно войти на втором телефоне как родственник."""
+    if db.one("SELECT 1 FROM families WHERE code=?", DEMO_FAMILY_CODE):
+        return
+    book = "kapitanskaya-dochka"
+    today = dt.date.today()
+    monday = today - dt.timedelta(days=today.weekday())
+    fid = db.run("INSERT INTO families(code, name, book_id) VALUES (?,?,?)", DEMO_FAMILY_CODE, "Семья Айгерим", book)
+    gid = (db.one("SELECT id FROM groups WHERE name='8 «А»'") or {}).get("id")
+    people = [("Айгерим", "student", "child", gid, 3, ["приключения", "любовь", "история"]),
+              ("Мама Сауле", "parent", "mom", None, 2, []),
+              ("Папа Ерлан", "parent", "dad", None, 1, [])]
+    ids = []
+    for nick, role, rel, g, k, ints in people:
+        uid = db.run("INSERT INTO users(nick, group_id, role, family_id, relation, interests, points, tokens, streak, best_streak) "
+                     "VALUES (?,?,?,?,?,?,?,?,?,?)", nick, g, role, fid, rel, db.dumps(ints), 16 * k, k + 1, k, k)
+        for n in range(1, k + 1):
+            day = min(today, monday + dt.timedelta(days=n - 1)).isoformat()
+            db.run("INSERT INTO progress(user_id, book_id, chapter_n, status, trust, points, passed_at) VALUES (?,?,?,?,?,?,?)",
+                   uid, book, n, "passed", 80 + 4 * n, 16, day)
+        db.run("INSERT INTO progress(user_id, book_id, chapter_n) VALUES (?,?,?)", uid, book, k + 1)
+        for code in ["first"] + (["together"] if k else []):
+            db.run("INSERT OR IGNORE INTO achievements(user_id, code) VALUES (?,?)", uid, code)
+        ids.append(uid)
+    notes = [(ids[1], 1, "Береги честь смолоду — мне это бабушка тоже говорила. Обсудим за ужином?", "❤️"),
+             (ids[0], 2, "Савельич такой смешной! Мам, дочитай вторую главу 😊", "😂"),
+             (ids[1], 2, "Дочитала! Вожатый — непростой человек, вот увидишь.", "🤔"),
+             (ids[2], 1, "Начал читать в обед. Отец Гринёва строгий, как мой дед.", "🔥")]
+    for uid, n, text, emo in notes:
+        db.run("INSERT INTO family_notes(family_id, user_id, book_id, chapter_n, text, emoji) VALUES (?,?,?,?,?,?)",
+               fid, uid, book, n, text, emo)
+
+
 if __name__ == "__main__":
     db.init()
     print("Паков загружено:", load_packs())
     demo_classes()
-    print("Демо-классы готовы")
+    demo_family()
+    print("Демо-классы и демо-семья готовы")

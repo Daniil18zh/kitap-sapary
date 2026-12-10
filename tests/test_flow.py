@@ -94,3 +94,38 @@ def test_teacher_adds_kazakh_book():
     r = c.post("/api/books", json={"title": "Қара сөздер", "author": "Абай", "lang": "kk", "grade": 9, "text": text})
     assert r.status_code == 200, r.text
     assert len(r.json()["chapters"]) == 2
+
+
+def pass_chapter(uid, n=1):
+    start = c.post(f"/api/books/{BOOK}/chapters/{n}/check", json={"uid": uid, "read_seconds": 600}).json()
+    det, fake = correct_answers(checker.CHECKS[start["check_id"]])
+    return c.post(f"/api/check/{start['check_id']}", json={
+        "details": det, "fake": fake, "lang": "kk",
+        "open_answer": "Отец боялся что в Петербурге сын будет мотать и повесничать, "
+                       "хотел чтобы он понюхал пороху в армии и отправил к старому другу"}).json()
+
+
+def test_family_reads_together():
+    """Ученик создаёт семью, мама входит по коду без класса, обе проходят главу 1 → «Читаем вместе»."""
+    kid = new_student("Дочка_1")
+    c.post(f"/api/books/{BOOK}/start", json={"uid": kid})
+    fam = c.post(f"/api/family/{kid}/create", json={}).json()
+    code = fam["family"]["code"]
+    assert c.get(f"/api/family/peek/{code.lower().replace('-', '')}").json()["members"][0]["nick"] == "Дочка_1"
+    assert c.post("/api/family/join", json={"code": "ZZZ-999", "nick": "Кто-то"}).status_code == 404
+    mom = c.post("/api/family/join", json={"code": code, "nick": "Мама Тест", "relation": "mom"}).json()["uid"]
+    assert c.get(f"/api/me/{mom}").json()["user"]["role"] == "parent"
+
+    first = pass_chapter(kid)
+    assert first["family"]["with"] == [] and first["family"]["talk"]  # вопрос к ужину — на казахском
+    second = pass_chapter(mom)
+    assert second["family"]["with"] == ["Дочка_1"] and second["family"]["bonus"] == 1 and second["family"]["badge"]
+    kid_badges = {a["code"] for a in c.get(f"/api/me/{kid}").json()["achievements"] if a["got"]}
+    assert "together" in kid_badges
+
+    c.post(f"/api/family/{mom}/notes", json={"chapter_n": 1, "text": "Молодец!", "emoji": "❤️"})
+    info = c.get(f"/api/family/{kid}").json()
+    assert info["together"] == [1] and info["week"]["done"] == 2 and info["notes"][0]["text"] == "Молодец!"
+    assert c.get(f"/api/family/{kid}/notes/{BOOK}/1").json()["notes"][0]["nick"] == "Мама Тест"
+    # родитель не попадает в лигу классов
+    assert all(r["members"] < 100 for r in c.get("/api/league").json())

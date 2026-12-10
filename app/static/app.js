@@ -11,7 +11,7 @@ let ME = null; // профиль текущего ученика
 let poll = null; // таймер опроса (битва)
 
 const BADGE_ICONS = { first: "📗", streak3: "🔥", streak7: "☄️", sharp: "🦅", fakehunter: "🕵️", prophet: "🔮",
-  voice: "🎤", paper: "📖", book: "🏰", battle: "⚔️", tulpar: "🪽" };
+  voice: "🎤", paper: "📖", book: "🏰", battle: "⚔️", tulpar: "🪽", together: "🤝" };
 const TULPAR_EMOJI = ["🐴", "🐴", "🐎", "🐎", "🐎", "🐎"];
 const INTERESTS = ["приключения", "история", "любовь", "фантастика", "детектив", "юмор", "природа", "дружба", "философия", "война"];
 const EMOTIONS = ["😱", "🔥", "🤔", "😂", "❤️", "😢"];
@@ -96,18 +96,26 @@ const backLink = (href, text) => `<a href="${href}" class="back">${icon("back", 
 // ======================= РОУТЕР =======================
 const routes = {
   home: viewHome, book: viewBook, read: viewRead, check: viewCheck, league: viewLeague, prizes: viewPrizes,
-  me: viewMe, battle: viewBattleHost, join: viewJoin, teacher: viewTeacher,
+  me: viewMe, battle: viewBattleHost, join: viewJoin, teacher: viewTeacher, family: viewFamily, fam: viewFamJoin,
 };
 async function router() {
   clearInterval(poll);
   Player.stop(); // уходя со страницы чтения, выключаем озвучку
   document.body.classList.remove("stage");
   const [name, ...args] = (location.hash.replace(/^#\/?/, "") || "home").split("/");
-  const open = name === "join"; // в битву можно войти без регистрации (например, жюри)
+  const open = name === "join" || name === "fam"; // в битву и в семью по коду можно войти без регистрации
   applyI18n();
   if (!uid && !open) return viewOnboarding();
   if (uid && !ME) await loadMe();
   const chrome = !open && name !== "battle";
+  // родителю «Лига классов» ни к чему — на её месте вкладка «Семья»
+  const parent = ME?.user.role === "parent";
+  const lt = $('.tabs a[data-tab="league"], .tabs a[data-tab="family"]');
+  lt.href = parent ? "#/family" : "#/league";
+  lt.dataset.tab = parent ? "family" : "league";
+  lt.querySelector("span").dataset.t = parent ? "tab_family" : "tab_league";
+  lt.querySelector("i").innerHTML = parent ? `<span class="tab-emo">👨‍👩‍👧</span>` : icon("cup", 22);
+  applyI18n();
   $("#top").hidden = !chrome;
   $("#tabs").hidden = !chrome;
   // «Карта» подсвечена и на карте, и в читалке, и в проверке
@@ -144,7 +152,9 @@ async function viewOnboarding() {
       <label class="row small" style="margin-top:14px"><input type="checkbox" id="teach"> ${t("role_teacher")}</label>
       <p class="err" id="err"></p>
       <button class="btn gold block" id="go">${t("start")}</button>
-    </div>`;
+    </div>
+    <a class="card fam-card fam-invite" href="#/fam/"><span class="fam-emo">👨‍👩‍👧</span>
+      <div class="grow"><b>${t("on_parent_t")}</b><p class="small muted">${t("on_parent")}</p></div></a>`;
   bindLang(viewOnboarding);
   bindTheme(viewOnboarding);
   $("#grp").onchange = (e) => ($("#newgrp").hidden = e.target.value !== "new");
@@ -210,7 +220,7 @@ function floaters(catalog) {
 async function viewHome() {
   if (ME?.user.role === "teacher") { location.hash = "#/teacher"; return; }
   await loadMe();
-  const [books, recs, quote, catalog] = await Promise.all([api(`/api/books?uid=${uid}`), api(`/api/recommend/${uid}`), api(`/api/quote/${uid}`), api("/api/catalog")]);
+  const [books, recs, quote, catalog, fam] = await Promise.all([api(`/api/books?uid=${uid}`), api(`/api/recommend/${uid}`), api(`/api/quote/${uid}`), api("/api/catalog"), api(`/api/family/${uid}`)]);
   const b = books.find((x) => x.id === BOOK) || books[0];
   const cur = b.chapters.find((c) => c.status === "unlocked");
   const passed = b.chapters.filter((c) => c.status === "passed").length;
@@ -223,7 +233,7 @@ async function viewHome() {
   app.innerHTML = `
     <section class="hero">
       <div class="h-left"><h1 class="h-hi"><span>${t("hi")}</span><span>${esc(u.nick)}</span></h1>
-        <p class="h-meta">${esc(u.group?.name || "")}${u.group?.school ? ", " + esc(u.group.school) : ""}</p></div>
+        <p class="h-meta">${u.role === "parent" ? esc(fam.family?.name || "") : esc(u.group?.name || "") + (u.group?.school ? ", " + esc(u.group.school) : "")}</p></div>
       <div class="floaters">${floaters(catalog)}</div>
       <div class="h-right">
         <p class="h-label">${done ? esc(b.title) : t("next_up", { n: next.n, total: b.chapters.length, book: esc(b.title) })}</p>
@@ -234,6 +244,7 @@ async function viewHome() {
       <p class="h-sub"><b>${t("tap_book_t")}</b><span>${t("tap_book")}</span></p>
     </section>
     <div class="home-grid">
+      <div class="fam-slot">${famCard(fam)}</div>
       <div class="tp-slot">${tulparCard(ME.tulpar)}</div>
       <div class="card quote-card" id="quote">
         <h3>${t("quote_day")}</h3>
@@ -361,6 +372,7 @@ async function viewRead(bookId, n) {
     ${paper ? `<div class="card"><h3>📖 ${t("mode_paper")}</h3><p>${t("paper_hint")}</p></div>` :
       `<p class="small muted">${t("react_hint")}</p>
        <div class="reader" id="reader">${d.chapter.paragraphs.map((p, i) => `<p data-i="${i}" id="p${i}" class="${i === 0 ? "epi" : ""}">${esc(p)}${rxHtml(rxByPara[i])}</p>`).join("")}</div>`}
+    <div id="famNotes"></div>
     <div class="readbar"><span class="timer" id="timer"></span><button class="btn gold grow" id="done">${t("read_done")}</button></div>`;
   const tick = () => {
     if (!document.hidden && Date.now() - lastAct < 90000) secs++;
@@ -389,6 +401,7 @@ async function viewRead(bookId, n) {
     });
   }
   if (!paper) $("#reader").onclick = (e) => { const p = e.target.closest("p[data-i]"); if (p) emoBar(p, bookId, n, d.mine); };
+  famReaderBlock(bookId, n);
   const jump = sessionStorage.getItem("jump");
   if (jump) { sessionStorage.removeItem("jump"); const p = $("#p" + jump); if (p) { p.scrollIntoView({ block: "center" }); p.classList.add("flash"); } }
 }
@@ -456,7 +469,7 @@ async function viewCheck(bookId, n) {
       $("#fin").onclick = async () => {
         $("#fin").disabled = true;
         $("#fin").textContent = t("checking");
-        try { showResult(bookId, n, await api(`/api/check/${c.check_id}`, ans), ans); }
+        try { showResult(bookId, n, await api(`/api/check/${c.check_id}`, { ...ans, lang: LANG }), ans); }
         catch (e) { toast(e.message); $("#fin").disabled = false; $("#fin").textContent = t("check_btn"); }
       };
     }
@@ -526,6 +539,7 @@ async function showResult(bookId, n, r, ans) {
       ${rw.badges.map((b) => { const [nm, ds] = tBadge(b.code); return `<div class="badge"><i>${BADGE_ICONS[b.code]}</i><div><b>${t("new_badge")}: ${esc(nm)}</b><div class="small">${esc(ds)}</div></div></div>`; }).join("")}
       ${rw.tulpar_grew ? `<p class="grew-note">${t("tulpar_grew", { name: esc(rw.tulpar.name) })}</p>` : ""}
     </div>` : ""}
+    ${famResult(r.family)}
     ${tulparCard(rw ? rw.tulpar : ME.tulpar, rw?.tulpar_grew)}
     ${r.next ? `<div class="card teaser"><div class="lbl2">${t("next_episode")}</div><p>${esc(r.next.teaser || "")}</p>
       <a class="btn gold block" href="#/read/${bookId}/${r.next.n}">${t("go_next")}</a></div>` : ""}
@@ -619,7 +633,7 @@ async function viewMe() {
   const u = ME.user;
   const [books, catalog] = await Promise.all([api(`/api/books?uid=${uid}`), api("/api/catalog")]);
   const bt = (id) => books.find((b) => b.id === id) || { id, title: id, author: "" };
-  app.innerHTML = `<h1>${esc(u.nick)}</h1><p class="muted">${esc(u.group?.name || "")}, ${esc(u.group?.school || "")}</p>
+  app.innerHTML = `<h1>${esc(u.nick)}</h1><p class="muted">${u.group ? `${esc(u.group.name)}, ${esc(u.group.school || "")}` : t("fam_rel_" + (u.relation || "other"))}</p>
     ${tulparCard(ME.tulpar)}
     <div class="card"><h3>${t("badges")}</h3><div class="badges">${ME.achievements.map((a) => { const [nm, ds] = tBadge(a.code);
       return `<div class="bd ${a.got ? "" : "off"}"><i>${BADGE_ICONS[a.code]}</i><b>${esc(nm)}</b><span>${esc(ds)}</span></div>`; }).join("")}</div></div>
@@ -630,7 +644,8 @@ async function viewMe() {
     <div class="card"><h3>${t("settings")}</h3>
       <div class="set-row"><span>${t("language")}</span><div class="seg" id="lang"><button data-l="ru">Русский</button><button data-l="kk">Қазақша</button></div></div>
       <div class="set-row"><span>${t("theme")}</span>${themeSeg()}</div></div>
-    <div class="row"><a class="btn ghost grow" href="#/battle">${icon("swords", 18)} ${t("battle")}</a><a class="btn ghost grow" href="#/teacher">${icon("teach", 18)} ${t("teacher")}</a></div>
+    <div class="row wrap"><a class="btn gold grow" href="#/family">👨‍👩‍👧 ${t("fam_my")}</a>
+      ${u.role === "parent" ? "" : `<a class="btn ghost grow" href="#/battle">${icon("swords", 18)} ${t("battle")}</a><a class="btn ghost grow" href="#/teacher">${icon("teach", 18)} ${t("teacher")}</a>`}</div>
     <details class="card credits"><summary>${t("credits")}</summary><p class="small muted">${t("credits_note")}</p>
       ${catalog.filter((b) => COVER_IMG[b.id]).map((b) => `<div class="rec">${bookCover(b.id, b.title, b.author, "sm")}<div class="grow"><b>${esc(b.title)}</b>
         <div class="small">${esc(LANG === "kk" ? COVER_IMG[b.id].credit_kk : COVER_IMG[b.id].credit)}</div>
