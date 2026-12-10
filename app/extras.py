@@ -137,8 +137,22 @@ def buy_ticket(uid: int, prize_id: str):
 
 
 # ---------------- кабинет учителя ----------------
+# Кабинет только для учителя: в запросе обязателен uid, сторож (auth.Guard) уже проверил, что это его аккаунт,
+# а здесь проверяем роль и что класс — его. Ученик и родитель получают 403.
+def require_teacher(uid: int | None, group_id: int | None = None) -> dict:
+    u = db.one("SELECT id, role, group_id FROM users WHERE id=?", uid) if uid else None
+    if not u or u["role"] != "teacher" or (group_id is not None and u["group_id"] != group_id):
+        raise HTTPException(403, "Это раздел для учителя")
+    return u
+
+
+class TeacherAct(BaseModel):
+    uid: int
+
+
 @router.get("/teacher/{group_id}")
-def teacher_class(group_id: int):
+def teacher_class(group_id: int, uid: int | None = None):
+    require_teacher(uid, group_id)
     g = db.one("SELECT * FROM groups WHERE id=?", group_id)
     if not g:
         raise HTTPException(404, "Класс не найден")
@@ -169,13 +183,15 @@ def pack_get(book_id: str, n: int):
 
 
 @router.post("/packs/{book_id}/{n}/approve")
-def pack_approve(book_id: str, n: int):
+def pack_approve(book_id: str, n: int, body: TeacherAct):
+    require_teacher(body.uid)
     db.run("UPDATE packs SET approved=1 WHERE book_id=? AND chapter_n=?", book_id, n)
     return pack_get(book_id, n)
 
 
 @router.post("/packs/{book_id}/{n}/generate")
-def pack_generate(book_id: str, n: int):
+def pack_generate(book_id: str, n: int, body: TeacherAct):
+    require_teacher(body.uid)
     try:
         books.chapter(book_id, n)
         return checker.generate_pack(book_id, n)
@@ -186,6 +202,7 @@ def pack_generate(book_id: str, n: int):
 
 
 class NewBook(BaseModel):
+    uid: int
     title: str = Field(min_length=2, max_length=80)
     author: str = Field(max_length=60)
     lang: str = Field(default="ru", pattern="^(ru|kk)$")
@@ -195,6 +212,7 @@ class NewBook(BaseModel):
 
 @router.post("/books")
 def add_book(body: NewBook):
+    require_teacher(body.uid)
     try:
         b = books.add_book(body.title, body.author, body.lang, body.grade, body.text)
     except ValueError as e:

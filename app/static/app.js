@@ -786,7 +786,7 @@ async function viewMe() {
       <div class="set-row"><span>${t("language")}</span><div class="seg" id="lang"><button data-l="ru">Русский</button><button data-l="kk">Қазақша</button></div></div>
       <div class="set-row"><span>${t("theme")}</span>${themeSeg()}</div></div>
     <div class="row wrap"><a class="btn gold grow" href="#/family">👨‍👩‍👧 ${t("fam_my")}</a>
-      ${u.role === "parent" ? "" : `<a class="btn ghost grow" href="#/battle">${icon("swords", 18)} ${t("battle")}</a><a class="btn ghost grow" href="#/teacher">${icon("teach", 18)} ${t("teacher")}</a>`}</div>
+      ${u.role === "parent" ? "" : `<a class="btn ghost grow" href="#/battle">${icon("swords", 18)} ${t("battle")}</a>`}${u.role === "teacher" ? `<a class="btn ghost grow" href="#/teacher">${icon("teach", 18)} ${t("teacher")}</a>` : ""}</div>
     <details class="card credits"><summary>${t("credits")}</summary><p class="small muted">${t("credits_note")}</p>
       ${catalog.filter((b) => COVER_IMG[b.id]).map((b) => `<div class="rec">${bookCover(b.id, b.title, b.author, "sm")}<div class="grow"><b>${esc(b.title)}</b>
         <div class="small">${esc(LANG === "kk" ? COVER_IMG[b.id].credit_kk : COVER_IMG[b.id].credit)}</div>
@@ -894,8 +894,9 @@ async function viewJoin(code) {
 // ======================= КАБИНЕТ УЧИТЕЛЯ =======================
 async function viewTeacher() {
   if (!(await loadMe())) return; // сессия кончилась — уже показан экран входа
+  if (ME.user.role !== "teacher") { location.hash = "#/me"; return; } // кабинет только для учителя
   const gid = ME.user.group_id || 1;
-  const [d, books] = await Promise.all([api(`/api/teacher/${gid}`), api(`/api/books`)]);
+  const [d, books] = await Promise.all([api(`/api/teacher/${gid}?uid=${uid}`), api(`/api/books`)]);
   app.innerHTML = `<h1>${t("teacher")}: ${esc(d.group.name)}</h1>
     ${d.league ? `<p class="muted">${t("t_place", { p: d.league.place, s: d.league.share, r: d.league.raid.pct })}</p>` : ""}
     <div class="card"><h3>${t("students")}</h3><div class="tscroll"><table class="t"><tr><th>${t("t_nick")}</th><th>${t("t_ch")}</th><th>${t("t_trust")}</th><th>${statIcon("flame")}</th><th>${statIcon("coin")}</th></tr>
@@ -929,11 +930,11 @@ async function viewTeacher() {
         <div class="qrev">🕵️ ${t("fake_lbl")}: <span class="a">${esc(p.fake.quotes[p.fake.fake])}</span></div>
         <div class="qrev">✍️ ${esc(p.open.q)}<br>${p.open.key_points.map((k) => "• " + esc(k.point)).join("<br>")}</div>
         <div class="row">${r.approved ? "" : `<button class="btn" id="appr">✅ ${t("approve")}</button>`}<button class="btn ghost" id="gen">🤖 ${t("regen")}</button></div>`;
-      $("#appr")?.addEventListener("click", async () => { await api(`/api/packs/${$("#pb").value}/${$("#pn").value}/approve`, {}); showPack(); });
+      $("#appr")?.addEventListener("click", async () => { await api(`/api/packs/${$("#pb").value}/${$("#pn").value}/approve`, { uid }); showPack(); });
     }
     $("#gen").onclick = async () => {
       $("#gen").disabled = true; $("#gen").textContent = t("gen_wait");
-      try { await api(`/api/packs/${$("#pb").value}/${$("#pn").value}/generate`, {}); } catch (e) { toast(e.message); }
+      try { await api(`/api/packs/${$("#pb").value}/${$("#pn").value}/generate`, { uid }); } catch (e) { toast(e.message); }
       showPack();
     };
   };
@@ -942,7 +943,7 @@ async function viewTeacher() {
   fillCh();
   $("#nbGo").onclick = async () => {
     try {
-      const r = await api("/api/books", { title: $("#nbT").value, author: $("#nbA").value, lang: $("#nbL").value, grade: Number($("#nbG").value) || 8, text: $("#nbX").value });
+      const r = await api("/api/books", { uid, title: $("#nbT").value, author: $("#nbA").value, lang: $("#nbL").value, grade: Number($("#nbG").value) || 8, text: $("#nbX").value });
       $("#nbRes").textContent = t("added", { n: r.chapters.length });
       setTimeout(viewTeacher, 1200);
     } catch (e) { $("#nbRes").textContent = e.message; }

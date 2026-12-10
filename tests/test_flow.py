@@ -94,15 +94,22 @@ def test_league_battle_extras():
     q = c.get(f"/api/quote/{uid}").json()
     assert q["quote"] and len(q["options"]) == 4
     assert c.post(f"/api/prizes/{uid}/book").status_code == 400  # нет жетонов
-    t = c.get("/api/teacher/1").json()
+    teacher = c.post("/api/demo/teacher").json()["uid"]
+    t = c.get(f"/api/teacher/1?uid={teacher}").json()
     assert t["students"] and t["league"]
+    # ученик и запрос без uid в кабинет учителя не попадают
+    assert c.get(f"/api/teacher/1?uid={uid}").status_code == 403
+    assert c.get("/api/teacher/1").status_code == 403
+    assert c.post(f"/api/packs/{BOOK}/1/approve", json={"uid": uid}).status_code == 403
     assert c.get(f"/api/packs/{BOOK}/1").json()["problems"] == []
 
 
 def test_teacher_adds_kazakh_book():
     text = "Бірінші сөз\n\n" + ("Осы жасқа келгенше жақсы өткіздік пе, жаман өткіздік пе. " * 20) + \
            "\n\nЕкінші сөз\n\n" + ("Бала күнімде естуші едім, біздің қазақтар сартты көрсе күлуші еді. " * 20)
-    r = c.post("/api/books", json={"title": "Қара сөздер", "author": "Абай", "lang": "kk", "grade": 9, "text": text})
+    teacher = c.post("/api/demo/teacher").json()["uid"]
+    assert c.post("/api/books", json={"uid": new_student("Ученик_книга"), "title": "Книга", "author": "", "text": text}).status_code == 403
+    r = c.post("/api/books", json={"uid": teacher, "title": "Қара сөздер", "author": "Абай", "lang": "kk", "grade": 9, "text": text})
     assert r.status_code == 200, r.text
     assert len(r.json()["chapters"]) == 2
 
