@@ -111,7 +111,11 @@ function journeyMap(book, horse, labels) {
     const rx = roadX(midY);
     const side = rx > 180 ? 52 : 308;
     const name = DECOR_ORDER[i % DECOR_ORDER.length];
-    decor += `<g transform="translate(${side + ((i * 37) % 21) - 10} ${midY + 12}) scale(1.15)">${DECOR[name]}</g>`;
+    const here = routePlace(book.id, i + 1), before = routePlace(book.id, i);
+    if (here && here !== before) {
+      // новое место романа — рисуем его ориентир крупно у дороги, рядом с главой
+      decor += `<g transform="translate(${side} ${TOP + i * STEP + 18}) scale(2.6)" class="landmark">${PLACE_GLYPH[here.kind]}</g>`;
+    } else decor += `<g transform="translate(${side + ((i * 37) % 21) - 10} ${midY + 12}) scale(1.15)">${DECOR[name]}</g>`;
     // вторая деталь: тюльпаны ближе к дороге, но не на ней; третья — трава или ещё тюльпаны у края
     const nearX = rx + (rx > 180 ? -58 : 58);
     decor += `<g transform="translate(${nearX.toFixed(0)} ${midY + 46}) scale(.85)">${DECOR.tulips}</g>`;
@@ -158,7 +162,7 @@ function journeyMap(book, horse, labels) {
     return `<div class="stop ${c.status} ${right ? "r" : "l"}" style="left:${(x / W) * 100}%;top:${(y / H) * 100}%">
       ${i === cur ? `<span class="rider">${horse}</span>` : ""}
       <a class="mcoin" ${href} aria-label="${esc(c.title)}">${face}</a>
-      <div class="tag"><small>${esc(labels.ch(c.n))}</small><b>${esc(name)}</b><span>${sub}</span></div></div>`;
+      <div class="tag"><small>${esc(labels.ch(c.n))}${labels.place?.(c.n) ? ` · ${esc(labels.place(c.n))}` : ""}</small><b>${esc(name)}</b><span>${sub}</span></div></div>`;
   }).join("");
   return `<div class="journey" style="aspect-ratio:${W}/${H}">${svg}${nodes}</div>`;
 }
@@ -274,4 +278,75 @@ function bookCover(id, title, author, cls = "") {
     <g>${art}</g>
     ${coverTitle(title, author, false)}
   </svg>`;
+}
+
+// ---------- путь героя по настоящей географии романа ----------
+// Места на стилизованной карте (север сверху, 360×236) и в какой главе герой где.
+const ROUTES = {
+  "kapitanskaya-dochka": {
+    places: {
+      // l: где подпись относительно значка — [dx, dy, выравнивание]; перенос строки в названии — символ 
+
+      simbirsk: { x: 92, y: 104, ru: "Симбирск", kk: "Симбирск", kind: "town", l: [10, 4, "start"] },
+      buran: { x: 160, y: 120, ru: "Буран\nв степи", kk: "Даладағы\nборан", kind: "snow", l: [0, 18, "middle"] },
+      belogorsk: { x: 290, y: 140, ru: "Белогорская\nкрепость", kk: "Белогор\nбекінісі", kind: "fort", l: [12, 0, "start"] },
+      orenburg: { x: 230, y: 152, ru: "Оренбург", kk: "Орынбор", kind: "town", l: [0, 19, "middle"] },
+      berda: { x: 238, y: 122, ru: "Бердская слобода", kk: "Берда слободасы", kind: "camp", l: [0, -12, "middle"] },
+      kazan: { x: 104, y: 56, ru: "Казань", kk: "Қазан", kind: "town", l: [10, 4, "start"] },
+      peterburg: { x: 34, y: 22, ru: "Петербург", kk: "Петербор", kind: "palace", l: [10, 4, "start"] },
+    },
+    chapters: ["simbirsk", "buran", "belogorsk", "belogorsk", "belogorsk", "belogorsk", "belogorsk", "belogorsk",
+      "orenburg", "orenburg", "berda", "belogorsk", "kazan", "peterburg"],
+  },
+};
+const routePlace = (bookId, n) => { const r = ROUTES[bookId]; return r ? r.places[r.chapters[n - 1]] : null; };
+
+// маленькие значки мест на карте
+const PLACE_GLYPH = {
+  town: '<path d="M-7 3V-3l3-3 3 3V3M-1 3V-6h3v-2h2v2h3V3" class="k-town"/><circle cx="2.5" cy="-10" r="1.6" class="k-town-dome"/>',
+  fort: '<path d="M-8 3V-5h2v2h2v-2h2v2h2v-2h2v2h2v-2h2V3z" class="k-fort"/><path d="M0-5v-7l5 2-5 2" class="k-flag"/>',
+  snow: '<path d="M0-7v14M-6-3.5l12 7M-6 3.5l12-7" class="k-snow" stroke-width="1.6" stroke-linecap="round"/>',
+  camp: '<path d="M-8 3l5-9 5 9zM0 3l4-7 4 7z" class="k-camp"/>',
+  palace: '<path d="M-8 3V-3h16v6zM-5-3v-3h10v3M0-6v-4" class="k-town"/><circle cx="0" cy="-11" r="2" class="k-town-dome"/>',
+};
+
+function routeMap(bookId, chapters, lang, labels) {
+  const R = ROUTES[bookId];
+  if (!R) return "";
+  const passedN = chapters.filter((c) => c.status === "passed").length;
+  const curN = (chapters.find((c) => c.status === "unlocked") || chapters[Math.max(0, passedN - 1)]).n;
+  // путь по главам без повторов подряд
+  const seq = [];
+  R.chapters.forEach((k, i) => { if (seq.at(-1)?.k !== k) seq.push({ k, n: i + 1 }); });
+  const pt = (k) => R.places[k];
+  const pathTo = (upto) => seq.filter((s) => s.n <= upto).map((s, i) => `${i ? "L" : "M"}${pt(s.k).x} ${pt(s.k).y}`).join("");
+  const all = pathTo(99), done = pathTo(Math.max(1, passedN + 1 > curN ? curN : passedN));
+  const here = pt(R.chapters[curN - 1]);
+  const visited = new Set(R.chapters.slice(0, curN));
+  const name = (p) => (lang === "kk" ? p.kk : p.ru);
+  const marks = Object.entries(R.places).map(([k, p]) => {
+    const seen = visited.has(k);
+    const [lx, ly, anchor] = p.l;
+    const lines = name(p).split("\n");
+    return `<g transform="translate(${p.x} ${p.y})" class="rp ${seen ? "seen" : "fogged"}">${PLACE_GLYPH[p.kind]}
+      <text x="${lx}" y="${ly - (lines.length - 1) * 5}" text-anchor="${anchor}" class="rp-name">${lines.map((l, i) => `<tspan x="${lx}" dy="${i ? 10.5 : 0}">${esc(l)}</tspan>`).join("")}</text></g>`;
+  }).join("");
+  return `<div class="card route-card">
+    <div class="route-head"><h3>${esc(labels.route_t)}</h3><span class="small muted">${esc(labels.route_sub(name(here)))}</span></div>
+    <svg class="route" viewBox="0 0 360 236" role="img" aria-label="${esc(labels.route_t)}">
+      <rect width="360" height="236" rx="14" class="k-paper"/>
+      <path d="M300 0Q312 30 326 44T352 92L360 96V0z" class="k-urals"/>
+      <text x="320" y="24" class="k-geo" text-anchor="middle">${lang === "kk" ? "Орал тауы" : "Урал"}</text>
+      <path d="M150 236Q186 200 236 196T360 178V236z" class="k-kazsteppe"/>
+      <text x="272" y="212" class="k-geo k-geo-kz" text-anchor="middle"><tspan x="272">${lang === "kk" ? "Қазақ даласы" : "Казахская степь"}</tspan><tspan x="272" dy="12" class="k-geo-sub">${lang === "kk" ? "Кіші жүз" : "Младший жуз"}</tspan></text>
+      <path d="M58 0C84 26 102 40 106 58S90 92 92 106C96 128 140 130 132 152S96 206 84 236" class="k-river"/>
+      <text x="66" y="150" class="k-geo k-rname" transform="rotate(-70 66 150)">${lang === "kk" ? "Еділ" : "Волга"}</text>
+      <path d="M346 70C334 110 306 136 282 142C262 147 250 152 230 152C206 152 188 156 176 168C166 186 170 210 162 236" class="k-river"/>
+      <text x="190" y="176" class="k-geo k-rname" transform="rotate(-38 190 176)">${lang === "kk" ? "Жайық" : "Яик"}</text>
+      <path d="${all}" class="k-route"/>
+      <path d="${done}" class="k-route-done"/>
+      ${marks}
+      <path d="M30 18l-10-10M20 8v6M20 8h6" class="k-arrow"/>
+      <g transform="translate(${here.x - 22} ${here.y - 50})" class="rp-here">${tulparSVG(Math.min(5, Math.floor(passedN / 2.4)), 44, { id: "route" })}</g>
+    </svg></div>`;
 }

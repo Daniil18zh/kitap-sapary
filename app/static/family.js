@@ -127,7 +127,7 @@ async function viewFamJoin(code = "") {
   let fam = null;
   if (code) { try { fam = await api(`/api/family/peek/${encodeURIComponent(code)}`); } catch {} }
   app.innerHTML = `
-    <div class="hero-on">${heroScene("🐎")}
+    <div class="hero-on">${heroScene(tulparSVG(5, 110, { id: "hero" }))}
       <div class="on-switch"><div class="seg" id="lang"><button data-l="ru">Рус</button><button data-l="kk">Қаз</button></div></div>
       <h1 class="brand">Кітап Сапары</h1><p class="muted">${t("fj_sub")}</p></div>
     <div class="card">

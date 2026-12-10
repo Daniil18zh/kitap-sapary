@@ -10,9 +10,6 @@ let uid = Number(localStorage.getItem("uid")) || null;
 let ME = null; // профиль текущего ученика
 let poll = null; // таймер опроса (битва)
 
-const BADGE_ICONS = { first: "📗", streak3: "🔥", streak7: "☄️", sharp: "🦅", fakehunter: "🕵️", prophet: "🔮",
-  voice: "🎤", paper: "📖", book: "🏰", battle: "⚔️", tulpar: "🪽", together: "🤝" };
-const TULPAR_EMOJI = ["🐴", "🐴", "🐎", "🐎", "🐎", "🐎"];
 const INTERESTS = ["приключения", "история", "любовь", "фантастика", "детектив", "юмор", "природа", "дружба", "философия", "война"];
 const EMOTIONS = ["😱", "🔥", "🤔", "😂", "❤️", "😢"];
 const locale = () => (LANG === "kk" ? "kk-KZ" : "ru-RU");
@@ -181,7 +178,7 @@ async function viewOnboarding(mode = "new") {
       <p class="small switch-auth">${t("have_account")} <a href="#" id="toLogin">${t("login_go")}</a></p>
     </div>`;
   app.innerHTML = `
-    <div class="hero-on">${heroScene("🐎")}
+    <div class="hero-on">${heroScene(tulparSVG(5, 110, { id: "hero" }))}
       <div class="on-switch"><div class="seg" id="lang"><button data-l="ru">Рус</button><button data-l="kk">Қаз</button></div>${themeSeg()}</div>
       <h1 class="brand">Кітап Сапары</h1>
       <p class="muted">${t("on_sub")}</p>
@@ -231,11 +228,10 @@ async function viewOnboarding(mode = "new") {
 
 // ======================= ГЛАВНАЯ =======================
 function tulparCard(tp, grew) {
-  const wings = tp.level === 5 ? `<svg class="wings" viewBox="0 0 104 104"><path d="M8 50 C 2 30, 20 18, 30 34 C 24 26, 14 34, 18 44Z M96 50 C 102 30, 84 18, 74 34 C 80 26, 90 34, 86 44Z" fill="#f2b33d"/></svg>` : "";
   const left = tp.next_at !== null ? tp.next_at - tp.passed : 0;
   const pct = tp.next_at ? Math.round((100 * tp.passed) / tp.next_at) : 100;
   return `<div class="card dark tulpar-card">
-    <div class="tulpar"><div class="ava ${grew ? "grew" : ""}">${TULPAR_EMOJI[tp.level]}${wings}</div>
+    <div class="tulpar"><div class="ava ${grew ? "grew" : ""}">${tulparSVG(tp.level, 78, { tight: true, id: "card" })}</div>
       <div class="grow"><div class="muted small">${t("your_tulpar")}</div>
         <div class="lvl">${esc(tp.name)} <span class="sub">${esc(tTulpar(tp.level))}</span></div>
         ${tp.next_at !== null ? `<div class="small">${t("to_next", { name: tp.next_name, n: left })}</div>
@@ -386,12 +382,15 @@ async function viewBook(bookId = BOOK) {
   const labels = {
     finish: t("finish"), ch: (n) => t("ch_label", { n }), passed: (n) => t("st_passed", { n }),
     open: t("st_open"), locked: t("st_locked"),
+    place: (n) => { const p = routePlace(b.id, n); return p ? (LANG === "kk" ? p.kk : p.ru) : ""; },
+    route_t: t("route_t"), route_sub: (here) => t("route_sub", { place: here }),
   };
   app.innerHTML = `
     <div class="book-head">${bookCover(b.id, b.title, b.author)}
       <div class="grow"><div class="muted small">${esc(b.author)}, ${t("grade", { n: b.grade })}</div><h1>${esc(b.title)}</h1>
       <div class="seg" id="mode"><button data-m="app">${t("mode_app")}</button><button data-m="paper">${t("mode_paper")}</button></div></div></div>
-    ${journeyMap(b, TULPAR_EMOJI[ME.tulpar.level], labels)}`;
+    ${routeMap(b.id, b.chapters, LANG, labels)}
+    ${journeyMap(b, tulparSVG(ME.tulpar.level, 56, { id: "rider" }), labels)}`;
   $$("#mode button").forEach((btn) => {
     btn.classList.toggle("on", btn.dataset.m === shelf.mode);
     btn.onclick = async () => { await api(`/api/books/${b.id}/start`, { uid, mode: btn.dataset.m }); await loadMe(); viewBook(b.id); };
@@ -400,6 +399,37 @@ async function viewBook(bookId = BOOK) {
 }
 
 // ======================= ЧИТАЛКА =======================
+// настройки чтения: размер шрифта и межстрочный интервал (запоминаются на устройстве)
+const READ_SIZES = [16, 18, 20, 23];
+const READ_LEADS = [1.6, 1.8, 2.05];
+const readPrefs = () => ({ size: 1, lead: 1, ...JSON.parse(localStorage.getItem("read") || "{}") });
+const readStyle = () => { const r = readPrefs(); return `--rfs:${READ_SIZES[r.size]}px;--rlh:${READ_LEADS[r.lead]}`; };
+const ROMAN = [["X", 10], ["IX", 9], ["V", 5], ["IV", 4], ["I", 1]];
+const roman = (n) => ROMAN.reduce((s, [r, v]) => { while (n >= v) { s += r; n -= v; } return s; }, "");
+function bindReadPrefs() {
+  const btn = $("#aa"), panel = $("#aaPanel");
+  if (!btn) return;
+  const paint = () => {
+    const r = readPrefs();
+    $$("#aaSize button").forEach((b) => b.classList.toggle("on", Number(b.dataset.i) === r.size));
+    $$("#aaLead button").forEach((b) => b.classList.toggle("on", Number(b.dataset.i) === r.lead));
+    $("#reader")?.setAttribute("style", readStyle());
+  };
+  const set = (k, v) => { localStorage.setItem("read", JSON.stringify({ ...readPrefs(), [k]: v })); paint(); };
+  btn.onclick = () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)); };
+  $$("#aaSize button").forEach((b) => (b.onclick = () => set("size", Number(b.dataset.i))));
+  $$("#aaLead button").forEach((b) => (b.onclick = () => set("lead", Number(b.dataset.i))));
+  paint();
+}
+// тонкая полоска сверху: сколько главы уже прочитано
+function readProgress() {
+  const bar = $("#readProg"), rd = $("#reader");
+  if (!bar || !rd) return;
+  const r = rd.getBoundingClientRect();
+  const done = Math.min(1, Math.max(0, (innerHeight * 0.6 - r.top) / r.height));
+  bar.style.transform = `scaleX(${done})`;
+}
+addEventListener("scroll", () => readProgress(), { passive: true });
 let readTimer = null;
 async function viewRead(bookId, n) {
   n = Number(n);
@@ -412,9 +442,21 @@ async function viewRead(bookId, n) {
   let lastAct = Date.now();
   const rxByPara = {};
   d.reactions.forEach((r) => (rxByPara[r.para] = (rxByPara[r.para] || []).concat(r)));
+  const chName = d.chapter.title.split(". ").slice(1).join(". ") || d.chapter.title;
+  const firstText = d.chapter.paragraphs.length > 1 ? 1 : 0; // первый абзац у Пушкина — эпиграф
   app.innerHTML = `
-    ${backLink(`#/book/${bookId}`, d.book.title)}
-    <h1>${esc(d.chapter.title)}</h1>
+    <div class="read-prog" aria-hidden="true"><i id="readProg"></i></div>
+    <header class="ch-open">
+      <div class="ch-top">${backLink(`#/book/${bookId}`, d.book.title)}
+        <button class="aa" id="aa" aria-expanded="false" aria-controls="aaPanel" title="${t("aa_title")}">Аа</button></div>
+      <div class="aa-panel" id="aaPanel" hidden>
+        <div class="set-row"><span>${t("aa_size")}</span><div class="seg sm" id="aaSize">${READ_SIZES.map((v, i) => `<button data-i="${i}" style="font-size:${12 + i * 2.5}px">А</button>`).join("")}</div></div>
+        <div class="set-row"><span>${t("aa_lead")}</span><div class="seg sm" id="aaLead">${READ_LEADS.map((v, i) => { const g = 3 + i * 2; return `<button data-i="${i}" aria-label="${v}"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 ${9 - g}h14M2 9h14M2 ${9 + g}h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>`; }).join("")}</div></div>
+      </div>
+      <div class="ch-num">${roman(n)}</div>
+      <h1 class="ch-name">${esc(chName)}</h1>
+      <div class="ch-orn" aria-hidden="true"><svg width="120" height="16" viewBox="0 0 120 16"><path d="M4 8H44M76 8h40" stroke="currentColor" stroke-width="1"/><g transform="translate(60 9)">${kosHorn(1.2, "currentColor")}</g></svg></div>
+    </header>
     ${d.chapter.fallback ? `<div class="card tr-note"><p class="small"><b>${t("tr_missing_t")}</b> ${t("tr_missing")}</p>
       ${d.chapter.summary ? `<div class="tr-sum" id="kkSum"><div class="lbl2">${t("tr_summary")}</div><p>${esc(d.chapter.summary)}</p></div>` : ""}</div>` : ""}
     ${paper ? "" : `<div class="player" id="player"></div>`}
@@ -424,7 +466,7 @@ async function viewRead(bookId, n) {
       <button class="btn ghost" id="psave">${t("save")}</button></div></div>
     ${paper ? `<div class="card"><h3>📖 ${t("mode_paper")}</h3><p>${t("paper_hint")}</p></div>` :
       `<p class="small muted">${t("react_hint")}</p>
-       <div class="reader" id="reader">${d.chapter.paragraphs.map((p, i) => `<p data-i="${i}" id="p${i}" class="${i === 0 ? "epi" : ""}">${esc(p)}${rxHtml(rxByPara[i])}</p>`).join("")}</div>`}
+       <div class="reader" id="reader" style="${readStyle()}">${d.chapter.paragraphs.map((p, i) => `<p data-i="${i}" id="p${i}" class="${i === 0 && firstText ? "epi" : i === firstText ? "drop" : ""}">${esc(p)}${rxHtml(rxByPara[i])}</p>`).join("")}</div>`}
     <div id="famNotes"></div>
     <div class="readbar"><span class="timer" id="timer"></span><button class="btn gold grow" id="done">${t("read_done")}</button></div>`;
   const tick = () => {
@@ -455,6 +497,8 @@ async function viewRead(bookId, n) {
   }
   if (!paper) $("#reader").onclick = (e) => { const p = e.target.closest("p[data-i]"); if (p) emoBar(p, bookId, n, d.mine); };
   famReaderBlock(bookId, n);
+  bindReadPrefs();
+  readProgress();
   const jump = sessionStorage.getItem("jump");
   if (jump) { sessionStorage.removeItem("jump"); const p = $("#p" + jump); if (p) { p.scrollIntoView({ block: "center" }); p.classList.add("flash"); } }
 }
@@ -579,6 +623,7 @@ async function showResult(bookId, n, r, ans) {
   const byAi = !["offline", "rule"].includes(res.check.open.method);
   app.innerHTML = `
     <div class="card result">
+      ${res.passed ? tamga(t("stamp"), roman(Number(n))) : ""}
       <h1>${res.passed ? t("passed") : t("failed")}</h1>
       ${gauge(res.passed)}
       <div class="parts"><div><b>${p.details}/45</b>${t("p_details")}</div><div><b>${p.fake}/20</b>${t("p_fake")}</div><div><b>${p.open}/25</b>${t("p_open")}</div><div><b>${p.time}/10</b>${t("p_time")}</div></div>
@@ -589,7 +634,7 @@ async function showResult(bookId, n, r, ans) {
     ${rw ? `<div class="card">
       <div class="rewards"><span>${statIcon("star")} +${rw.points}</span><span>${statIcon("coin")} +${rw.tokens}</span><span>${statIcon("flame")} ${rw.streak}${rw.multiplier > 1 ? " ×" + rw.multiplier : ""}</span></div>
       ${r.prediction_score >= 0.5 ? `<p style="text-align:center">🔮 ${t("pred_hit")}</p>` : ""}
-      ${rw.badges.map((b) => { const [nm, ds] = tBadge(b.code); return `<div class="badge"><i>${BADGE_ICONS[b.code]}</i><div><b>${t("new_badge")}: ${esc(nm)}</b><div class="small">${esc(ds)}</div></div></div>`; }).join("")}
+      ${rw.badges.map((b) => { const [nm, ds] = tBadge(b.code); return `<div class="badge">${medal(b.code, true, 52)}<div><b>${t("new_badge")}: ${esc(nm)}</b><div class="small">${esc(ds)}</div></div></div>`; }).join("")}
       ${rw.tulpar_grew ? `<p class="grew-note">${t("tulpar_grew", { name: esc(rw.tulpar.name) })}</p>` : ""}
     </div>` : ""}
     ${famResult(r.family)}
@@ -626,7 +671,7 @@ async function storyCard(bookId, n, trust, emotion) {
   g.fillStyle = "#b8b6e0"; g.font = "48px Segoe UI, Arial";
   g.fillText(`${d.book.title}, ${d.chapter.title.split(".")[0]}`, 90, 1540);
   g.fillStyle = "#f2b33d"; g.font = "600 56px Bahnschrift, Arial";
-  g.fillText(`${t("story_trust", { n: trust })} · ${ME.tulpar.name} ${TULPAR_EMOJI[ME.tulpar.level]}`, 90, 1640);
+  g.fillText(`${t("story_trust", { n: trust })} · ${ME.tulpar.name}`, 90, 1640);
   g.fillStyle = "#fff"; g.font = "44px Segoe UI, Arial"; g.fillText(t("story_ask"), 90, 1760);
   cv.toBlob(async (blob) => {
     const file = new File([blob], "kitap-sapary.png", { type: "image/png" });
@@ -689,7 +734,7 @@ async function viewMe() {
   app.innerHTML = `<h1>${esc(u.nick)}</h1>${u.demo ? `<p class="pill demo-pill">${t("demo_note")}</p>` : ""}<p class="muted">${u.group ? `${esc(u.group.name)}, ${esc(u.group.school || "")}` : t("fam_rel_" + (u.relation || "other"))}</p>
     ${tulparCard(ME.tulpar)}
     <div class="card"><h3>${t("badges")}</h3><div class="badges">${ME.achievements.map((a) => { const [nm, ds] = tBadge(a.code);
-      return `<div class="bd ${a.got ? "" : "off"}"><i>${BADGE_ICONS[a.code]}</i><b>${esc(nm)}</b><span>${esc(ds)}</span></div>`; }).join("")}</div></div>
+      return `<div class="bd ${a.got ? "" : "off"}">${medal(a.code, a.got, 58)}<b>${esc(nm)}</b><span>${esc(ds)}</span></div>`; }).join("")}</div></div>
     <div class="card"><h3>${t("shelf")}</h3>${ME.shelf.map((s) => { const b = bt(s.book_id);
       return `<a class="rec" href="#/book/${b.id}">${bookCover(b.id, b.title, b.author, "sm")}<div class="grow"><b>${esc(b.title)}</b>
         <div class="small muted">${t("shelf_row", { n: s.passed })}${s.mode === "paper" ? ", " + t("shelf_paper") : ""}</div></div></a>`; }).join("") || `<p class="muted">${t("shelf_empty")}</p>`}
