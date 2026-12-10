@@ -240,7 +240,7 @@ async function viewRead(bookId, n) {
     <div class="card"><label class="lbl" style="margin-top:0" for="pred">🔮 ${t("predict")}</label>
       <div class="row"><input type="text" id="pred" class="grow" maxlength="300" placeholder="${t("predict_ph")}" value="${esc(d.progress.prediction || "")}">
       <button class="btn ghost" id="psave">${t("save")}</button></div></div>
-    ${paper ? `<div class="card"><h3>📖 ${t("mode_paper")}</h3><p>${t("paper_hint")}</p></div>` :
+    ${paper ? `<div class="card"><h3>${t("mode_paper")}</h3><p>${t("paper_hint")}</p></div>` :
       `<p class="small muted">${t("react_hint")}</p>
        <div class="reader" id="reader">${d.chapter.paragraphs.map((p, i) => `<p data-i="${i}" id="p${i}" class="${i === 0 ? "epi" : ""}">${esc(p)}${rxHtml(rxByPara[i], d.mine[i])}</p>`).join("")}</div>`}
     <div class="readbar"><span class="timer" id="timer"></span><button class="btn gold grow" id="done">${t("read_done")}</button></div>`;
