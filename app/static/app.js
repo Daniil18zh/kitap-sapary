@@ -121,7 +121,7 @@ async function router() {
   const tab = { read: "book", check: "book", teacher: "me" }[name] || name;
   $$(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   window.scrollTo(0, 0);
-  app.classList.toggle("wide", !routes[name] || name === "home");
+  app.classList.toggle("wide", !routes[name] || name === "home" || name === "book");
   if ($("#sheet")?.open) $("#sheet").close();
   await (routes[name] || viewHome)(...args.map(decodeURIComponent));
 }
@@ -384,13 +384,22 @@ async function viewBook(bookId = BOOK) {
     open: t("st_open"), locked: t("st_locked"),
     place: (n) => { const p = routePlace(b.id, n); return p ? (LANG === "kk" ? p.kk : p.ru) : ""; },
     route_t: t("route_t"), route_sub: (here) => t("route_sub", { place: here }),
+    chs: (s) => t("map_chs", { s }), lg_done: t("lg_done"), lg_ahead: t("lg_ahead"), lg_here: t("lg_here"), kz_note: t("kz_note"),
+    road_t: t("road_t"), road_sub: (a, b) => t("road_sub", { a, b }), river: { volga: t("r_volga"), yaik: t("r_yaik") },
   };
   app.innerHTML = `
     <div class="book-head">${bookCover(b.id, b.title, b.author)}
       <div class="grow"><div class="muted small">${esc(b.author)}, ${t("grade", { n: b.grade })}</div><h1>${esc(b.title)}</h1>
       <div class="seg" id="mode"><button data-m="app">${t("mode_app")}</button><button data-m="paper">${t("mode_paper")}</button></div></div></div>
-    ${routeMap(b.id, b.chapters, LANG, labels)}
-    ${journeyMap(b, tulparSVG(ME.tulpar.level, 56, { id: "rider" }), labels)}`;
+    <div id="maps"></div>`;
+  // карты перерисовываются, если экран сменился с телефона на компьютер и обратно
+  const drawMaps = () => {
+    $("#maps").innerHTML = geoMap(b.id, b.chapters, LANG, labels, tulparSVG(ME.tulpar.level, 56, { id: "geo" })) +
+      roadMap(b, tulparSVG(ME.tulpar.level, 56, { id: "rider" }), labels);
+  };
+  drawMaps();
+  let lastW = innerWidth;
+  onresize = () => { if (!$("#maps")) return (onresize = null); if (Math.abs(innerWidth - lastW) > 60) { lastW = innerWidth; drawMaps(); } };
   $$("#mode button").forEach((btn) => {
     btn.classList.toggle("on", btn.dataset.m === shelf.mode);
     btn.onclick = async () => { await api(`/api/books/${b.id}/start`, { uid, mode: btn.dataset.m }); await loadMe(); viewBook(b.id); };
