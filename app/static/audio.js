@@ -78,9 +78,14 @@ const Player = {
       setTimeout(done, 1000);
     });
   },
+  // Порядок голосов: при интернете — сначала «живые» нейросетевые (Edge: «Online (Natural)», Chrome: Google),
+  // без интернета или если они уже подвели — голоса, установленные на устройстве.
   deviceVoices(lang) {
-    const local = (v) => (v.localService ? 0 : 1);
-    return this.voices.filter((v) => v.lang.toLowerCase().startsWith(VOICE_LANG[lang])).sort((a, b) => local(a) - local(b));
+    const natural = (v) => /natural|online|google|neural/i.test(v.name) && !v.localService;
+    const useOnline = navigator.onLine && !this.onlineFailed;
+    const rank = (v) => (natural(v) ? (useOnline ? 0 : 2) : 1);
+    return this.voices.filter((v) => v.lang.toLowerCase().startsWith(VOICE_LANG[lang]) && (useOnline || v.localService))
+      .sort((a, b) => rank(a) - rank(b));
   },
   voiceName(v) { return v ? v.name.replace(/^Microsoft\s+/, "").replace(/\s*(Online \(Natural\))?\s*-.*$/, "").replace(/ Desktop$/, "") : ""; },
 
@@ -149,7 +154,17 @@ const Player = {
     const u = new SpeechSynthesisUtterance(c.text);
     u.voice = this.sp.voice; u.lang = this.sp.voice.lang; u.pitch = this.sp.pitch; u.rate = this.prefs().rate;
     u.onend = () => { if (!this.playing || this.chunks[this.cur] !== c) return; this.cur++; this.paint(); this.speak(); };
-    u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled" && this.playing) { this.cur++; this.speak(); } };
+    u.onerror = (e) => {
+      if (e.error === "interrupted" || e.error === "canceled" || !this.playing) return;
+      // онлайн-голос не ответил (пропал интернет) — продолжаем тем же местом голосом устройства
+      if (!this.sp.voice.localService && !this.onlineFailed) {
+        this.onlineFailed = true;
+        const cur = this.cur;
+        $("#plNote", this.el).textContent = this.reloadTts(this.opts.texts[this.prefs().lang], this.prefs());
+        this.cur = cur; this.speak(); return;
+      }
+      this.cur++; this.speak();
+    };
     this.hl(c.i);
     this.opts.onActivity?.();
     speechSynthesis.speak(u);
