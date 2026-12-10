@@ -57,7 +57,7 @@ def recommend(uid: int):
 @router.get("/catalog")
 def catalog_list():
     """Каталог школьной программы (без текстов) — для подписей к обложкам."""
-    return [{k: b[k] for k in ("id", "title", "author", "lang", "grade")} for b in books.catalog()]
+    return [{k: b[k] for k in ("id", "title", "author", "lang", "grade", "tags", "about", "hosted") if k in b} for b in books.catalog()]
 
 
 # ---------------- цитата дня (как Wordle: одна загадка на всех) ----------------

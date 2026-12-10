@@ -111,6 +111,8 @@ async function router() {
   const tab = { read: "book", check: "book", teacher: "me" }[name] || name;
   $$(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   window.scrollTo(0, 0);
+  app.classList.toggle("wide", !routes[name] || name === "home");
+  if ($("#sheet")?.open) $("#sheet").close();
   await (routes[name] || viewHome)(...args.map(decodeURIComponent));
 }
 window.addEventListener("hashchange", router);
@@ -175,37 +177,75 @@ function tulparCard(tp, grew) {
       </div></div></div>`;
 }
 
+// Места для парящих обложек: x, y (% от героя), ширина, наклон; m — место на телефоне (или нет).
+// Зоны заголовков (слева сверху, справа сверху) и подписи (слева снизу) оставлены пустыми — книги не заслоняют текст.
+const FLY_SLOTS = [
+  { x: 33, y: 46, w: 156, r: -3, m: [36, 24, 108] },
+  { x: 1, y: 54, w: 136, r: -8, m: [12, 4, 94] },
+  { x: 51, y: 61, w: 130, r: 8, m: [62, 2, 92] },
+  { x: 84, y: 62, w: 138, r: 7, m: [84, 30, 80], far: true },
+  { x: 46, y: 3, w: 82, r: -7, far: true, m: [-6, 34, 80] },
+  { x: 67, y: 54, w: 108, r: -9 },
+  { x: 18, y: 62, w: 96, r: 9, far: true },
+  { x: 43, y: 84, w: 92, r: -5, far: true },
+  { x: 58, y: 86, w: 80, r: 11, far: true },
+  { x: 75, y: 87, w: 96, r: 5, far: true },
+  { x: 96, y: 86, w: 84, r: -10, far: true },
+];
+function floaters(catalog) {
+  const order = [...catalog].sort((a, b) => (b.id === BOOK) - (a.id === BOOK) || (b.hosted ? 1 : 0) - (a.hosted ? 1 : 0));
+  return order.slice(0, FLY_SLOTS.length).map((bk, i) => {
+    const sl = FLY_SLOTS[i];
+    const m = sl.m || [0, 0, 0];
+    const vars = `--x:${sl.x}%;--y:${sl.y}%;--w:${sl.w}px;--r:${sl.r}deg;--mx:${m[0]}%;--my:${m[1]}%;--mw:${m[2]}px;` +
+      `--d:${7 + (i % 4) * 1.3}s;--dl:-${(i * 1.7) % 6}s;--dx:${i % 2 ? -10 : 10}px;--in:${0.08 * i}s`;
+    return `<button class="fly ${sl.far ? "far" : ""} ${sl.m ? "" : "dsk"}" style="${vars}" data-book="${bk.id}" aria-label="${esc(bk.title)}: ${t("about_book")}">
+      ${bookCover(bk.id, bk.title, bk.author)}</button>`;
+  }).join("");
+}
+
 async function viewHome() {
   if (ME?.user.role === "teacher") { location.hash = "#/teacher"; return; }
   await loadMe();
-  const [books, recs, quote] = await Promise.all([api(`/api/books?uid=${uid}`), api(`/api/recommend/${uid}`), api(`/api/quote/${uid}`)]);
+  const [books, recs, quote, catalog] = await Promise.all([api(`/api/books?uid=${uid}`), api(`/api/recommend/${uid}`), api(`/api/quote/${uid}`), api("/api/catalog")]);
   const b = books.find((x) => x.id === BOOK) || books[0];
-  const cur = b.chapters.find((c) => c.status === "unlocked") || b.chapters.filter((c) => c.status === "passed").pop();
+  const cur = b.chapters.find((c) => c.status === "unlocked");
   const passed = b.chapters.filter((c) => c.status === "passed").length;
+  const done = !cur && passed === b.chapters.length;
+  const next = cur || b.chapters[0];
+  const nextName = next.title.split(". ").slice(1).join(". ") || next.title;
+  const go = cur ? `#/read/${b.id}/${cur.n}` : `#/book/${b.id}`;
   const why = (r) => (r.ai_why ? r.why : r.common?.length ? t("why_tags", { tags: r.common.map(tInterest).join(", ") }) : t("why_popular"));
+  const u = ME.user;
   app.innerHTML = `
-    <h1>${t("hello", { name: esc(ME.user.nick) })}</h1>
-    ${tulparCard(ME.tulpar)}
-    <a class="card continue" href="#/book/${b.id}">
-      ${bookCover(b.id, b.title, b.author)}
-      <div class="grow"><div class="muted small">${esc(b.author)}</div><h3>${esc(b.title)}</h3>
-        <div class="small">${cur ? t("continue", { ch: esc(cur.title) }) : t("start_book")}</div>
-        <div class="bar" style="margin-top:8px"><i style="width:${(100 * passed) / b.chapters.length}%"></i></div>
-        <div class="small muted" style="margin-top:4px">${t("chapters_done", { n: passed, total: b.chapters.length })}</div></div>
-    </a>
-    <div class="card quote-card" id="quote">
-      <h3>${t("quote_day")}</h3>
-      <blockquote>«${esc(quote.quote)}»</blockquote>
-      <p class="small muted">${esc(quote.book)}. ${t("quote_q")}</p>
-      <div class="opts">${quote.options.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join("")}</div>
-      <p class="small" id="qres"></p>
-    </div>
-    <div class="card"><h3>${t("for_you")}</h3>
-      ${recs.map((r) => `<div class="rec">
-        ${bookCover(r.id, r.title, r.author, "sm")}
-        <div class="grow"><b>${esc(r.title)}</b><div class="muted small">${esc(r.author)}, ${t("grade", { n: r.grade })}</div>
-        <div class="small">${esc(why(r))}</div>
-        <div class="small pill ${r.hosted ? "in" : ""}">${r.hosted ? t("in_app") : t("paper")}</div></div></div>`).join("")}
+    <section class="hero">
+      <div class="h-left"><h1 class="h-hi"><span>${t("hi")}</span><span>${esc(u.nick)}</span></h1>
+        <p class="h-meta">${esc(u.group?.name || "")}${u.group?.school ? ", " + esc(u.group.school) : ""}</p></div>
+      <div class="floaters">${floaters(catalog)}</div>
+      <div class="h-right">
+        <p class="h-label">${done ? esc(b.title) : t("next_up", { n: next.n, total: b.chapters.length, book: esc(b.title) })}</p>
+        <a class="h-next" href="${go}" style="text-decoration:none">${done ? t("book_done") : esc(nextName)}</a>
+        <div class="h-prog"><span>${t("chapters_done", { n: passed, total: b.chapters.length })}</span><div class="bar"><i style="width:${(100 * passed) / b.chapters.length}%"></i></div></div>
+        <a class="btn gold" href="${go}">${done ? t("open_map") : passed ? t("read_on") : t("start_reading")}</a>
+      </div>
+      <p class="h-sub"><b>${t("tap_book_t")}</b><span>${t("tap_book")}</span></p>
+    </section>
+    <div class="home-grid">
+      <div class="tp-slot">${tulparCard(ME.tulpar)}</div>
+      <div class="card quote-card" id="quote">
+        <h3>${t("quote_day")}</h3>
+        <blockquote>«${esc(quote.quote)}»</blockquote>
+        <p class="small muted">${esc(quote.book)}. ${t("quote_q")}</p>
+        <div class="opts">${quote.options.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join("")}</div>
+        <p class="small" id="qres"></p>
+      </div>
+      <div class="card rec-card"><h3>${t("for_you")}</h3><div class="recs">
+        ${recs.map((r) => `<button class="rec" data-book="${r.id}">
+          ${bookCover(r.id, r.title, r.author, "sm")}
+          <div class="grow"><b>${esc(r.title)}</b><div class="muted small">${esc(r.author)}, ${t("grade", { n: r.grade })}</div>
+          <div class="small">${esc(why(r))}</div>
+          <div class="small pill ${r.hosted ? "in" : ""}">${r.hosted ? t("in_app") : t("paper")}</div></div></button>`).join("")}
+      </div></div>
     </div>`;
   if (quote.solved || quote.tries >= 3) quoteDone(quote.solved, quote.tries);
   $$("#quote .opt").forEach((btn) => (btn.onclick = async () => {
@@ -214,6 +254,52 @@ async function viewHome() {
     if (r.done) quoteDone(r.ok, r.tries, r.answer);
     else toast(t("quote_miss", { n: 3 - r.tries }));
   }));
+  $$("[data-book]").forEach((el) => (el.onclick = () => openBookSheet(el.dataset.book, catalog, books)));
+}
+
+// Окно книги: сюжет, теги и выбор главы (для книг, которые есть в приложении)
+function openBookSheet(id, catalog, books) {
+  const c = catalog.find((x) => x.id === id) || {};
+  const hb = books.find((x) => x.id === id);
+  const bk = { ...c, ...(hb || {}) };
+  const about = c.about ? c.about[0].toUpperCase() + c.about.slice(1) + "." : "";
+  const onShelf = ME.shelf.some((s) => s.book_id === id);
+  const first = hb?.chapters.find((x) => x.status === "unlocked");
+  const chapters = hb ? `<h3>${t("chapters_h")}</h3><div class="chl">${hb.chapters.map((ch) => {
+      const name = ch.title.split(". ").slice(1).join(". ") || ch.title;
+      const face = ch.status === "passed" ? icon("check", 16) : ch.status === "locked" ? icon("lock", 14) : ch.n;
+      const sub = ch.status === "passed" ? t("st_passed", { n: ch.trust }) : ch.status === "locked" ? t("st_locked") : t("st_open");
+      const inner = `<i>${face}</i><span><small>${t("ch_label", { n: ch.n })}</small>${esc(name)}<small>${sub}</small></span>`;
+      return ch.status === "locked" ? `<span class="chr locked">${inner}</span>` : `<a class="chr ${ch.status}" href="#/read/${id}/${ch.n}">${inner}</a>`;
+    }).join("")}</div>` : `<p class="sh-note">${t("paper_note")}</p>`;
+  const actions = hb
+    ? `<a class="btn ghost" href="#/book/${id}">${icon("map", 18)} ${t("open_map")}</a>
+       <button class="btn gold" id="shGo">${first ? t("read_ch", { n: first.n }) : onShelf ? t("open_map") : t("start_reading")}</button>`
+    : `<button class="btn ghost" id="shClose2">${t("close")}</button>`;
+  let dlg = $("#sheet");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "sheet"; dlg.className = "sheet"; document.body.append(dlg); }
+  dlg.innerHTML = `<div class="sh"><button class="sh-x" id="shX" aria-label="${t("close")}">×</button>
+    <div class="sh-head">${bookCover(id, bk.title || id, bk.author || "")}
+      <div class="grow"><div class="muted small">${esc(bk.author || "")}${bk.grade ? ", " + t("grade", { n: bk.grade }) : ""}</div>
+        <h2>${esc(bk.title || id)}</h2>
+        <div class="sh-tags">${(c.tags || []).map((x) => `<span>${esc(tInterest(x))}</span>`).join("")}
+          <span>${hb ? t("in_app") : t("paper")}</span></div></div></div>
+    ${about ? `<h3>${t("plot_h")}</h3><p class="sh-plot">${esc(about)}</p>` : ""}
+    ${chapters}
+    <div class="sh-act">${actions}</div></div>`;
+  const close = () => dlg.close();
+  $("#shX", dlg).onclick = close;
+  if ($("#shClose2", dlg)) $("#shClose2", dlg).onclick = close;
+  dlg.onclick = (e) => { if (e.target === dlg) close(); };
+  dlg.querySelectorAll("a").forEach((a) => a.addEventListener("click", close));
+  const goBtn = $("#shGo", dlg);
+  if (goBtn) goBtn.onclick = async () => {
+    close();
+    if (first) { location.hash = `#/read/${id}/${first.n}`; return; }
+    if (!onShelf) { await api(`/api/books/${id}/start`, { uid, mode: "app" }); await loadMe(); }
+    location.hash = `#/book/${id}`;
+  };
+  dlg.showModal();
 }
 function quoteDone(ok, tries, answer) {
   $$("#quote .opt").forEach((b, i) => { b.disabled = true; if (i === answer) b.classList.add("right"); });
