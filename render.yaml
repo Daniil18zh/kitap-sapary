@@ -1,0 +1,22 @@
+# Render Blueprint: бесплатный веб-сервис для «Кітап Сапары».
+# База SQLite создаётся и наполняется демо-данными при каждом запуске (на бесплатном тарифе диск временный).
+services:
+  - type: web
+    name: kitap-sapary
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: AI_PROVIDER
+        value: auto
+      - key: CLAUDE_MODEL
+        value: claude-opus-5-5
+      - key: CLAUDE_EFFORT
+        value: low
+      - key: ANTHROPIC_API_KEY
+        sync: false   # ключ вводится вручную в панели Render, в репозиторий не попадает
