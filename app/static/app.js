@@ -44,6 +44,7 @@ function confetti() {
   setTimeout(() => box.remove(), 2600);
 }
 function applyI18n() {
+  $$("[data-ic]").forEach((el) => { if (!el.firstChild) el.innerHTML = icon(el.dataset.ic, 22); });
   $$("[data-t]").forEach((el) => (el.textContent = t(el.dataset.t)));
   document.documentElement.lang = LANG;
 }
@@ -89,7 +90,7 @@ async function viewOnboarding() {
   const groups = await api("/api/groups");
   const picked = new Set();
   app.innerHTML = `
-    <div class="hero-on"><div class="horse">🐎</div>
+    <div class="hero-on">${heroScene("🐎")}
       <h1>Кітап <b>Сапары</b></h1>
       <p class="muted">${t("on_sub")}</p>
       <div class="seg" id="lang"><button data-l="ru">Рус</button><button data-l="kk">Қаз</button></div>
@@ -199,20 +200,11 @@ async function viewBook(bookId = BOOK) {
   const b = books.find((x) => x.id === bookId);
   const shelf = ME.shelf.find((s) => s.book_id === bookId);
   const mode = shelf?.mode || "app";
-  const firstOpen = b.chapters.findIndex((c) => c.status === "unlocked");
   app.innerHTML = `
     <div class="row"><div class="cover">${esc(b.title)}</div>
       <div class="grow"><div class="muted small">${esc(b.author)} · ${b.grade} класс</div><h1>${esc(b.title)}</h1>
       <div class="seg" id="mode"><button data-m="app">${t("mode_app")}</button><button data-m="paper">${t("mode_paper")}</button></div></div></div>
-    <div class="path">${b.chapters.map((c, i) => {
-      const href = c.status === "locked" ? "" : `href="#/read/${b.id}/${c.n}"`;
-      return `<div class="node ${c.status}">
-        ${i === firstOpen ? `<span class="horse">${TULPAR_EMOJI[ME.tulpar.level]}</span>` : ""}
-        <a class="dot" ${href} aria-label="${esc(c.title)}">${c.status === "passed" ? "✓" : c.status === "locked" ? "🔒" : c.n}</a>
-        <div class="meta"><b>${esc(c.title)}</b>
-          ${c.status === "passed" ? `<span class="trust">${t("trust")}: ${c.trust}</span>` : c.status === "locked" ? `<span class="muted">закрыто</span>` : `<span>открыто — читай!</span>`}
-        </div></div>`;
-    }).join("")}</div>`;
+    ${journeyMap(b, TULPAR_EMOJI[ME.tulpar.level])}`;
   if (!shelf) await api(`/api/books/${bookId}/start`, { uid, mode: "app" }).then(() => { ME = null; return loadMe(); }).then(() => viewBook(bookId));
   $$("#mode button").forEach((btn) => {
     btn.classList.toggle("on", btn.dataset.m === mode);
@@ -393,7 +385,7 @@ async function showResult(bookId, n, r, ans) {
       ${rw.tulpar_grew ? `<p style="text-align:center;font:600 20px var(--display)">${t("tulpar_grew")} Теперь он — ${rw.tulpar.name}!</p>` : ""}
     </div>` : ""}
     ${tulparCard(rw ? rw.tulpar : ME.tulpar, rw?.tulpar_grew)}
-    ${r.next ? `<div class="card teaser"><div class="lbl2">${t("next_episode").toUpperCase()}</div><p>${esc(r.next.teaser || "")}</p>
+    ${r.next ? `<div class="card teaser"><div class="lbl2">${t("next_episode")}</div><p>${esc(r.next.teaser || "")}</p>
       <a class="btn gold block" href="#/read/${bookId}/${r.next.n}">${t("go_next")}</a></div>` : ""}
     <div class="row">
       ${res.passed ? `<button class="btn ghost grow" id="story">📸 ${t("story")}</button>` : `<a class="btn block" href="#/read/${bookId}/${n}">${t("retry")}</a>`}
@@ -573,7 +565,7 @@ async function viewJoin(code) {
       clearInterval(poll);
       const place = s.players.findIndex((p) => p.nick === nick) + 1;
       app.innerHTML = `<div class="card" style="text-align:center;margin-top:30px"><div style="font-size:60px">${["🥇", "🥈", "🥉"][place - 1] || "🎉"}</div>
-        <h1>${place} место</h1><p>${me?.score || 0} очков</p><a class="btn gold" href="#/home">Кітап Сапары →</a></div>`;
+        <h1>${place} место</h1><p>${me?.score || 0} очков</p><a class="btn gold" href="#/home">Открыть Кітап Сапары</a></div>`;
       if (place === 1) confetti();
     } else if (s.my_answer !== undefined && s.my_answer !== null || s.state === "reveal") {
       const q = s.question;
