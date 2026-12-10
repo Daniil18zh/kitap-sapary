@@ -66,6 +66,9 @@ CREATE TABLE IF NOT EXISTS family_notes (
   id INTEGER PRIMARY KEY, family_id INTEGER, user_id INTEGER, book_id TEXT, chapter_n INTEGER,
   text TEXT DEFAULT '', emoji TEXT DEFAULT '', created TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY, user_id INTEGER, created TEXT DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS battle_players (
   code TEXT, nick TEXT, score INTEGER DEFAULT 0, answers TEXT DEFAULT '{}', PRIMARY KEY (code, nick)
 );
@@ -76,6 +79,8 @@ def connect() -> sqlite3.Connection:
     con = sqlite3.connect(DB_PATH, check_same_thread=False)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
+    # встроенный lower() в SQLite понимает только латиницу — заменяем на питоновский (кириллица, казахские буквы)
+    con.create_function("lower", 1, lambda x: x.lower() if isinstance(x, str) else x, deterministic=True)
     return con
 
 
@@ -88,6 +93,8 @@ def init() -> None:
             con.execute("ALTER TABLE users ADD COLUMN family_id INTEGER")
         if "relation" not in cols:
             con.execute("ALTER TABLE users ADD COLUMN relation TEXT")
+        if "pin_hash" not in cols:  # ПИН для входа (хранится только «отпечаток»)
+            con.execute("ALTER TABLE users ADD COLUMN pin_hash TEXT")
 
 
 def one(sql: str, *args) -> dict | None:

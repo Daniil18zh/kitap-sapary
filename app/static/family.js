@@ -39,7 +39,7 @@ function famCard(fd) {
 
 // ======================= СТРАНИЦА СЕМЬИ =======================
 async function viewFamily() {
-  await loadMe();
+  if (!(await loadMe())) return; // сессия кончилась — уже показан экран входа
   const fd = await api(`/api/family/${uid}`);
   if (!fd.family) return famEmpty();
   const meIdx = fd.members.findIndex((m) => m.me);
@@ -139,6 +139,8 @@ async function viewFamJoin(code = "") {
       ${ME ? `<p style="margin-top:14px">${t("fj_as", { nick: esc(ME.user.nick) })}</p>` : `
       <label class="lbl" for="fjNick">${t("fj_name")}</label>
       <input type="text" id="fjNick" maxlength="24" placeholder="${t("fj_name_ph")}">
+      <label class="lbl" for="fjPin">${t("pin_new")}</label>${pinInput("fjPin")}
+      <p class="small muted pin-hint">${t("pin_hint")}</p>
       <label class="lbl">${t("fj_who")}</label>
       <div class="chips" id="fjRel">${REL_LIST.map((r, i) => `<button class="chip ${i ? "" : "on"}" data-r="${r}">${relEmoji(r)} ${t("fam_rel_" + r)}</button>`).join("")}</div>`}
       <p class="err" id="err"></p>
@@ -156,11 +158,9 @@ async function viewFamJoin(code = "") {
         location.hash = "#/family";
         return;
       }
-      const r = await api("/api/family/join", { code: fam ? fam.code : $("#fjCode").value, nick: $("#fjNick").value.trim(), relation: rel, lang: LANG });
-      uid = r.uid;
-      localStorage.setItem("uid", uid);
-      ME = null;
-      location.hash = "#/family";
+      if (!/^\d{4}$/.test($("#fjPin").value)) { $("#err").textContent = t("pin_bad"); return; }
+      const r = await api("/api/family/join", { code: fam ? fam.code : $("#fjCode").value, nick: $("#fjNick").value.trim(), relation: rel, lang: LANG, pin: $("#fjPin").value });
+      signIn(r, "#/family");
     } catch (e) { $("#err").textContent = e.message; }
   };
 }

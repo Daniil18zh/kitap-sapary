@@ -42,8 +42,10 @@ function bindLang(after) {
 async function api(path, body, method) {
   // язык интерфейса уходит с каждым запросом — сервер вернёт книги, главы и описания на этом языке
   if (body === undefined) path += (path.includes("?") ? "&" : "?") + "lang=" + LANG;
-  const opts = body !== undefined ? { method: method || "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  const headers = { "X-Token": localStorage.getItem("token") || "" }; // токен сессии: без него чужой аккаунт не открыть
+  const opts = body !== undefined ? { method: method || "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) } : { headers };
   const r = await fetch(path, opts);
+  if (r.status === 401 && uid && !path.startsWith("/api/login")) { signOut(); location.hash = "#/"; router(); throw new Error(t("session_end")); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(tError(data.detail?.[0]?.msg || data.detail || `HTTP ${r.status}`));
   return data;
@@ -81,7 +83,7 @@ function applyI18n() {
 async function loadMe() {
   if (!uid) return null;
   try { ME = await api(`/api/me/${uid}`); }
-  catch { localStorage.removeItem("uid"); uid = null; ME = null; return null; }
+  catch { signOut(); return null; }
   const u = ME.user;
   for (const [id, v] of [["sStreak", u.streak], ["sTokens", u.tokens], ["sPoints", u.points]]) {
     const el = $("#" + id);
@@ -129,22 +131,46 @@ async function router() {
 window.addEventListener("hashchange", router);
 
 // ======================= ВХОД =======================
-async function viewOnboarding() {
+// вошли (регистрация, ПИН или демо): запоминаем пользователя и токен сессии
+function signIn(res, to) {
+  uid = res.uid ?? res.user.id;
+  localStorage.setItem("uid", uid);
+  localStorage.setItem("token", res.token || "");
+  ME = null;
+  location.hash = to;
+  router();
+}
+function signOut() {
+  api("/api/logout", { token: localStorage.getItem("token") || "" }).catch(() => {});
+  localStorage.removeItem("uid");
+  localStorage.removeItem("token");
+  uid = null;
+  ME = null;
+}
+const pinInput = (id) => `<input type="password" id="${id}" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" class="pin-in">`;
+
+async function viewOnboarding(mode = "new") {
   $("#top").hidden = $("#tabs").hidden = true;
-  const groups = await api("/api/groups");
+  const groups = mode === "new" ? await api("/api/groups") : [];
   const picked = new Set();
-  app.innerHTML = `
-    <div class="hero-on">${heroScene("🐎")}
-      <div class="on-switch"><div class="seg" id="lang"><button data-l="ru">Рус</button><button data-l="kk">Қаз</button></div>${themeSeg()}</div>
-      <h1 class="brand">Кітап Сапары</h1>
-      <p class="muted">${t("on_sub")}</p>
-    </div>
-    <div class="card">
+  const form = mode === "login" ? `
+    <div class="card" id="auth">
+      <h2>${t("login_t")}</h2>
+      <label class="lbl" for="lnick">${t("login_nick")}</label>
+      <input type="text" id="lnick" maxlength="24" autocomplete="username">
+      <label class="lbl" for="lpin">${t("pin")}</label>${pinInput("lpin")}
+      <p class="err" id="err"></p>
+      <button class="btn gold block" id="lgo">${t("login_go")}</button>
+      <p class="small switch-auth">${t("no_account")} <a href="#" id="toNew">${t("register")}</a></p>
+    </div>` : `
+    <div class="card" id="auth">
       <h2>${t("on_title")}</h2>
       <label class="lbl" for="nick">${t("nick")}</label>
-      <input type="text" id="nick" maxlength="24" placeholder="${t("nick_ph")}">
+      <input type="text" id="nick" maxlength="24" placeholder="${t("nick_ph")}" autocomplete="username">
+      <label class="lbl" for="pin">${t("pin_new")}</label>${pinInput("pin")}
+      <p class="small muted pin-hint">${t("pin_hint")}</p>
       <label class="lbl" for="grp">${t("klass")}</label>
-      <select id="grp">${groups.map((g) => `<option value="${g.id}">${esc(g.name)}, ${esc(g.school)}</option>`).join("")}
+      <select id="grp">${groups.filter((g) => g.kind === "class").map((g) => `<option value="${g.id}">${esc(g.name)}, ${esc(g.school)}</option>`).join("")}
         <option value="new">${t("new_class")}</option></select>
       <input type="text" id="newgrp" placeholder="${t("new_class_ph")}" hidden style="margin-top:8px">
       <label class="lbl">${t("interests")}</label>
@@ -152,26 +178,53 @@ async function viewOnboarding() {
       <label class="row small" style="margin-top:14px"><input type="checkbox" id="teach"> ${t("role_teacher")}</label>
       <p class="err" id="err"></p>
       <button class="btn gold block" id="go">${t("start")}</button>
+      <p class="small switch-auth">${t("have_account")} <a href="#" id="toLogin">${t("login_go")}</a></p>
+    </div>`;
+  app.innerHTML = `
+    <div class="hero-on">${heroScene("🐎")}
+      <div class="on-switch"><div class="seg" id="lang"><button data-l="ru">Рус</button><button data-l="kk">Қаз</button></div>${themeSeg()}</div>
+      <h1 class="brand">Кітап Сапары</h1>
+      <p class="muted">${t("on_sub")}</p>
     </div>
+    <div class="card demo-card">
+      <h3>${t("demo_t")}</h3><p class="small muted">${t("demo_sub")}</p>
+      <div class="demo-btns">
+        <button class="btn gold" data-demo="student">🧒 ${t("demo_student")}</button>
+        <button class="btn" data-demo="parent">👩 ${t("demo_parent")}</button>
+        <button class="btn ghost" data-demo="teacher">${icon("teach", 18)} ${t("demo_teacher")}</button>
+      </div></div>
+    ${form}
     <a class="card fam-card fam-invite" href="#/fam/"><span class="fam-emo">👨‍👩‍👧</span>
       <div class="grow"><b>${t("on_parent_t")}</b><p class="small muted">${t("on_parent")}</p></div></a>`;
-  bindLang(viewOnboarding);
-  bindTheme(viewOnboarding);
+  bindLang(() => viewOnboarding(mode));
+  bindTheme(() => viewOnboarding(mode));
+  $$("[data-demo]").forEach((b) => (b.onclick = async () => {
+    const res = await api(`/api/demo/${b.dataset.demo}`, {});
+    signIn(res, b.dataset.demo === "teacher" ? "#/teacher" : b.dataset.demo === "parent" ? "#/family" : "#/home");
+  }));
+  if (mode === "login") {
+    $("#toNew").onclick = (e) => { e.preventDefault(); viewOnboarding("new"); };
+    const go = async () => {
+      try { signIn(await api("/api/login", { nick: $("#lnick").value.trim(), pin: $("#lpin").value }), "#/home"); }
+      catch (e) { $("#err").textContent = e.message; }
+    };
+    $("#lgo").onclick = go;
+    $("#lpin").onkeydown = (e) => e.key === "Enter" && go();
+    return;
+  }
+  $("#toLogin").onclick = (e) => { e.preventDefault(); viewOnboarding("login"); };
   $("#grp").onchange = (e) => ($("#newgrp").hidden = e.target.value !== "new");
   $$("#ints .chip").forEach((c) => (c.onclick = () => { c.classList.toggle("on"); picked.has(c.dataset.i) ? picked.delete(c.dataset.i) : picked.add(c.dataset.i); }));
   $("#go").onclick = async () => {
     const g = $("#grp").value;
+    if (!/^\d{4}$/.test($("#pin").value)) { $("#err").textContent = t("pin_bad"); return; }
     try {
       const res = await api("/api/users", {
-        nick: $("#nick").value.trim(), lang: LANG, interests: [...picked],
+        nick: $("#nick").value.trim(), lang: LANG, interests: [...picked], pin: $("#pin").value,
         role: $("#teach").checked ? "teacher" : "student",
         group_id: g === "new" ? null : Number(g), new_group: g === "new" ? $("#newgrp").value : null,
       });
-      uid = res.user.id;
-      localStorage.setItem("uid", uid);
-      ME = null;
-      location.hash = res.user.role === "teacher" ? "#/teacher" : "#/home";
-      router();
+      signIn(res, res.user.role === "teacher" ? "#/teacher" : "#/home");
     } catch (e) { $("#err").textContent = e.message; }
   };
 }
@@ -219,7 +272,7 @@ function floaters(catalog) {
 
 async function viewHome() {
   if (ME?.user.role === "teacher") { location.hash = "#/teacher"; return; }
-  await loadMe();
+  if (!(await loadMe())) return; // сессия кончилась — уже показан экран входа
   const [books, recs, quote, catalog, fam] = await Promise.all([api(`/api/books?uid=${uid}`), api(`/api/recommend/${uid}`), api(`/api/quote/${uid}`), api("/api/catalog"), api(`/api/family/${uid}`)]);
   const b = books.find((x) => x.id === BOOK) || books[0];
   const cur = b.chapters.find((c) => c.status === "unlocked");
@@ -592,7 +645,7 @@ function wrap(g, text, x, y, maxW, lh) {
 
 // ======================= ЛИГА =======================
 async function viewLeague() {
-  await loadMe();
+  if (!(await loadMe())) return; // сессия кончилась — уже показан экран входа
   const rows = await api("/api/league");
   const my = rows.find((r) => r.id === ME.user.group_id);
   const w = ME.week;
@@ -613,7 +666,7 @@ async function viewLeague() {
 // ======================= ПРИЗЫ =======================
 const PRIZE_ICONS = { book: "📚", cinema: "🎬", meet: "✍️", merch: "🧥" };
 async function viewPrizes() {
-  await loadMe();
+  if (!(await loadMe())) return; // сессия кончилась — уже показан экран входа
   const list = await api(`/api/prizes/${uid}`);
   app.innerHTML = `<h1>${t("prizes_title")}</h1><p class="muted">${t("prizes_sub")}</p>
     <div class="card dark wallet"><div class="wallet-n">${statIcon("coin")}${ME.user.tokens}</div><div class="muted">${t("tokens_word")}</div></div>
@@ -629,11 +682,11 @@ async function viewPrizes() {
 
 // ======================= ПРОФИЛЬ =======================
 async function viewMe() {
-  await loadMe();
+  if (!(await loadMe())) return; // сессия кончилась — уже показан экран входа
   const u = ME.user;
   const [books, catalog] = await Promise.all([api(`/api/books?uid=${uid}`), api("/api/catalog")]);
   const bt = (id) => books.find((b) => b.id === id) || { id, title: id, author: "" };
-  app.innerHTML = `<h1>${esc(u.nick)}</h1><p class="muted">${u.group ? `${esc(u.group.name)}, ${esc(u.group.school || "")}` : t("fam_rel_" + (u.relation || "other"))}</p>
+  app.innerHTML = `<h1>${esc(u.nick)}</h1>${u.demo ? `<p class="pill demo-pill">${t("demo_note")}</p>` : ""}<p class="muted">${u.group ? `${esc(u.group.name)}, ${esc(u.group.school || "")}` : t("fam_rel_" + (u.relation || "other"))}</p>
     ${tulparCard(ME.tulpar)}
     <div class="card"><h3>${t("badges")}</h3><div class="badges">${ME.achievements.map((a) => { const [nm, ds] = tBadge(a.code);
       return `<div class="bd ${a.got ? "" : "off"}"><i>${BADGE_ICONS[a.code]}</i><b>${esc(nm)}</b><span>${esc(ds)}</span></div>`; }).join("")}</div></div>
@@ -653,7 +706,7 @@ async function viewMe() {
     <p style="text-align:center;margin-top:16px"><button class="btn ghost" id="out">${t("logout")}</button></p>`;
   bindLang(viewMe);
   bindTheme(viewMe);
-  $("#out").onclick = () => { localStorage.removeItem("uid"); uid = null; ME = null; location.hash = "#/"; router(); };
+  $("#out").onclick = () => { signOut(); location.hash = "#/"; router(); };
 }
 
 // ======================= БИТВА: ВЕДУЩИЙ (проектор) =======================
@@ -752,7 +805,7 @@ async function viewJoin(code) {
 
 // ======================= КАБИНЕТ УЧИТЕЛЯ =======================
 async function viewTeacher() {
-  await loadMe();
+  if (!(await loadMe())) return; // сессия кончилась — уже показан экран входа
   const gid = ME.user.group_id || 1;
   const [d, books] = await Promise.all([api(`/api/teacher/${gid}`), api(`/api/books`)]);
   app.innerHTML = `<h1>${t("teacher")}: ${esc(d.group.name)}</h1>

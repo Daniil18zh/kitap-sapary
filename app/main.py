@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import battle, books, checker, db, extras, family, game, seed, translations
+from app import auth, battle, books, checker, db, extras, family, game, seed, translations
 from app.ai import ai
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -22,6 +22,8 @@ seed.demo_family()     # демо-семья: ученица, мама и пап
 app.include_router(battle.router)
 app.include_router(extras.router)
 app.include_router(family.router)
+app.include_router(auth.router)
+app.add_middleware(auth.Guard)  # чужой аккаунт с ПИН-кодом без входа не открыть
 
 
 def user_or_404(uid: int) -> dict:
@@ -45,6 +47,7 @@ class NewUser(BaseModel):
     new_group: str | None = Field(default=None, max_length=40)
     school: str = ""
     role: str = Field(default="student", pattern="^(student|teacher)$")
+    pin: str = Field(pattern=r"^\d{4}$")
     lang: str = Field(default="ru", pattern="^(ru|kk)$")
     interests: list[str] = []
 
@@ -61,19 +64,22 @@ def groups():
 
 @app.post("/api/users")
 def create_user(body: NewUser):
+    if auth.nick_taken(body.nick):
+        raise HTTPException(409, "Этот ник уже занят — добавьте цифры или букву класса")
     gid = body.group_id
     if body.new_group:
         gid = db.run("INSERT INTO groups(name, school) VALUES (?,?)", body.new_group.strip(), body.school)
     if gid and not db.one("SELECT 1 FROM groups WHERE id=?", gid):
         raise HTTPException(400, "Класс не найден")
-    uid = db.run("INSERT INTO users(nick, group_id, role, lang, interests) VALUES (?,?,?,?,?)",
-                 body.nick.strip(), gid, body.role, body.lang, db.dumps(body.interests))
-    return me(uid)
+    uid = db.run("INSERT INTO users(nick, group_id, role, lang, interests, pin_hash) VALUES (?,?,?,?,?,?)",
+                 body.nick.strip(), gid, body.role, body.lang, db.dumps(body.interests), auth.hash_pin(body.pin))
+    return me(uid) | {"token": auth.new_session(uid)}
 
 
 @app.get("/api/me/{uid}")
 def me(uid: int):
     u = user_or_404(uid)
+    u["demo"] = not u.pop("pin_hash")  # «отпечаток» ПИН никогда не уходит в браузер; без ПИН — открытый демо-аккаунт
     u["interests"] = json.loads(u["interests"] or "[]")
     u["group"] = db.one("SELECT * FROM groups WHERE id=?", u["group_id"]) if u["group_id"] else None
     passed = game.passed_count(uid)

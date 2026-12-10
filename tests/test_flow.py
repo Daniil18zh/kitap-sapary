@@ -16,10 +16,21 @@ c = TestClient(app)
 BOOK = "kapitanskaya-dochka"
 
 
+TOKENS = {}
+
+
+def as_user(uid):
+    """Дальше запросы идут от имени этого пользователя (как браузер с его токеном)."""
+    c.headers["X-Token"] = TOKENS.get(uid, "")
+
+
 def new_student(nick="Тест_1"):
-    r = c.post("/api/users", json={"nick": nick, "group_id": 1, "interests": ["приключения", "история"]})
+    r = c.post("/api/users", json={"nick": nick, "group_id": 1, "pin": "1234", "interests": ["приключения", "история"]})
     assert r.status_code == 200, r.text
-    return r.json()["user"]["id"]
+    uid = r.json()["user"]["id"]
+    TOKENS[uid] = r.json()["token"]
+    as_user(uid)
+    return uid
 
 
 def correct_answers(check):
@@ -112,20 +123,47 @@ def test_family_reads_together():
     fam = c.post(f"/api/family/{kid}/create", json={}).json()
     code = fam["family"]["code"]
     assert c.get(f"/api/family/peek/{code.lower().replace('-', '')}").json()["members"][0]["nick"] == "Дочка_1"
-    assert c.post("/api/family/join", json={"code": "ZZZ-999", "nick": "Кто-то"}).status_code == 404
-    mom = c.post("/api/family/join", json={"code": code, "nick": "Мама Тест", "relation": "mom"}).json()["uid"]
+    assert c.post("/api/family/join", json={"code": "ZZZ-999", "nick": "Кто-то", "pin": "1111"}).status_code == 404
+    j = c.post("/api/family/join", json={"code": code, "nick": "Мама Тест", "relation": "mom", "pin": "4321"}).json()
+    mom = j["uid"]
+    TOKENS[mom] = j["token"]
+    as_user(mom)
     assert c.get(f"/api/me/{mom}").json()["user"]["role"] == "parent"
 
+    as_user(kid)
     first = pass_chapter(kid)
     assert first["family"]["with"] == [] and first["family"]["talk"]  # вопрос к ужину — на казахском
+    as_user(mom)
     second = pass_chapter(mom)
     assert second["family"]["with"] == ["Дочка_1"] and second["family"]["bonus"] == 1 and second["family"]["badge"]
+    c.post(f"/api/family/{mom}/notes", json={"chapter_n": 1, "text": "Молодец!", "emoji": "❤️"})
+    as_user(kid)
     kid_badges = {a["code"] for a in c.get(f"/api/me/{kid}").json()["achievements"] if a["got"]}
     assert "together" in kid_badges
-
-    c.post(f"/api/family/{mom}/notes", json={"chapter_n": 1, "text": "Молодец!", "emoji": "❤️"})
     info = c.get(f"/api/family/{kid}").json()
     assert info["together"] == [1] and info["week"]["done"] == 2 and info["notes"][0]["text"] == "Молодец!"
     assert c.get(f"/api/family/{kid}/notes/{BOOK}/1").json()["notes"][0]["nick"] == "Мама Тест"
     # родитель не попадает в лигу классов
     assert all(r["members"] < 100 for r in c.get("/api/league").json())
+
+
+def test_pin_login_and_guard():
+    """Чужой аккаунт без входа не открыть; вход по нику и ПИН; перебор ПИН блокируется; демо открыт."""
+    uid = new_student("Секрет_8А")
+    assert c.get(f"/api/me/{uid}").status_code == 200
+    as_user(None)  # «чужой» браузер без токена
+    assert c.get(f"/api/me/{uid}").status_code == 401
+    assert c.get(f"/api/books?uid={uid}").status_code == 401
+    assert c.post(f"/api/books/{BOOK}/start", json={"uid": uid}).status_code == 401
+    assert c.post("/api/users", json={"nick": "секрет_8а", "group_id": 1, "pin": "0000"}).status_code == 409  # ник занят
+    assert c.post("/api/login", json={"nick": "Секрет_8А", "pin": "9999"}).status_code == 401
+    r = c.post("/api/login", json={"nick": "секрет_8а", "pin": "1234"}).json()
+    c.headers["X-Token"] = r["token"]
+    assert r["uid"] == uid and c.get(f"/api/me/{uid}").status_code == 200
+    for _ in range(5):
+        c.post("/api/login", json={"nick": "Секрет_8А", "pin": "0000"})
+    assert c.post("/api/login", json={"nick": "Секрет_8А", "pin": "1234"}).status_code == 429  # перебор остановлен
+    as_user(None)
+    d = c.post("/api/demo/student").json()
+    assert c.get(f"/api/me/{d['uid']}").json()["user"]["nick"] == "Айгерим"  # демо открыт без ПИН
+    assert c.get(f"/api/family/{d['uid']}").json()["family"]["code"] == "DEM-777"

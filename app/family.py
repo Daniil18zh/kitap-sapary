@@ -20,7 +20,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app import books, db, game, translations
+from app import auth, books, db, game, translations
 
 router = APIRouter(prefix="/api/family")
 TALK = json.loads((Path(__file__).resolve().parent.parent / "data" / "family_talk.json").read_text("utf-8"))
@@ -153,6 +153,7 @@ class JoinNew(BaseModel):
     nick: str = Field(min_length=2, max_length=24)
     relation: str = Field(default="mom", pattern="^(" + "|".join(RELATIONS) + ")$")
     lang: str = Field(default="ru", pattern="^(ru|kk)$")
+    pin: str = Field(pattern=r"^\d{4}$")
 
 
 @router.post("/join")
@@ -161,10 +162,12 @@ def join_new(body: JoinNew):
     f = db.one("SELECT * FROM families WHERE code=?", norm_code(body.code))
     if not f:
         raise HTTPException(404, "Семья не найдена")
-    uid = db.run("INSERT INTO users(nick, role, lang, family_id, relation) VALUES (?,?,?,?,?)",
-                 body.nick.strip(), "parent", body.lang, f["id"], body.relation)
+    if auth.nick_taken(body.nick):
+        raise HTTPException(409, "Это имя уже занято — добавьте, например, имя ребёнка: «Мама Айгерим»")
+    uid = db.run("INSERT INTO users(nick, role, lang, family_id, relation, pin_hash) VALUES (?,?,?,?,?,?)",
+                 body.nick.strip(), "parent", body.lang, f["id"], body.relation, auth.hash_pin(body.pin))
     db.run("INSERT OR IGNORE INTO progress(user_id, book_id, chapter_n) VALUES (?,?,1)", uid, f["book_id"])
-    return {"uid": uid}
+    return {"uid": uid, "token": auth.new_session(uid)}
 
 
 @router.post("/{uid}/leave")
