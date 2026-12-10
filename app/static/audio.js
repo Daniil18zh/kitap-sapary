@@ -112,7 +112,7 @@ const Player = {
       this.audio.onerror = () => { if (this.audio !== a) return; this.audio = null; $("#plNote", this.el).textContent = this.reloadTts(text, p); this.paint(); };
       note = t("pl_src_file");
     } else note = this.reloadTts(text, p);
-    if (this.mode === "tts" && p.lang === "kk" && this.opts.kkSummary) note += " " + t("pl_kk_summary");
+    if (this.mode !== "none" && p.lang === "kk" && this.opts.kkSummary) note += " " + t("pl_kk_summary");
     $("#plNote", this.el).textContent = note;
     this.paint();
   },
@@ -136,7 +136,11 @@ const Player = {
   },
 
   play() {
-    if (this.mode === "file" && this.audio) { this.audio.play().catch(() => toast(t("pl_err"))); this.playing = true; }
+    if (this.mode === "file" && this.audio) {
+      this.audio.play().catch(() => toast(t("pl_err")));
+      this.playing = true;
+      if (this.prefs().lang === "kk" && this.opts.kkSummary) this.hl(0); // звучит краткое изложение — подсветим его
+    }
     else if (this.mode === "tts") { this.playing = true; this.speak(); }
     else { toast($("#plNote", this.el).textContent); return; }
     this.paint();
