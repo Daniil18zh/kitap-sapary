@@ -55,7 +55,7 @@ def recommend(uid: int):
 def quote_of_day(day: dt.date) -> dict:
     seed = int(hashlib.md5(day.isoformat().encode()).hexdigest(), 16)
     rnd = random.Random(seed)
-    book = rnd.choice(books.hosted())
+    book = rnd.choice([b for b in books.hosted() if len(b["chapters"]) >= 4])
     full = books.get(book["id"])
     ch = rnd.choice(full["chapters"])
     sentences = [s for p in ch["paragraphs"] for s in re.split(r"(?<=[.!?…])\s+", p) if 40 < len(s) < 160]

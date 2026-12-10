@@ -5,6 +5,7 @@ import tempfile
 
 os.environ["KITAP_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["AI_PROVIDER"] = "offline"
+os.environ["KITAP_ADDED_BOOKS"] = tempfile.mkdtemp()
 
 from fastapi.testclient import TestClient  # noqa: E402
 

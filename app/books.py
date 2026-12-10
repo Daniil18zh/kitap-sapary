@@ -1,16 +1,27 @@
 """Книги: тексты глав лежат в data/books/<id>.json, каталог школьной программы — data/catalog.json."""
 import json
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 BOOKS_DIR = DATA / "books"
+# книги, добавленные учителем, лежат отдельно (в тестах — во временной папке)
+ADDED_DIR = Path(os.getenv("KITAP_ADDED_BOOKS") or DATA / "books_added")
+ADDED_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _path(book_id: str) -> Path:
+    for d in (BOOKS_DIR, ADDED_DIR):
+        if (d / f"{book_id}.json").exists():
+            return d / f"{book_id}.json"
+    raise KeyError(book_id)
 
 
 @lru_cache(maxsize=32)
 def _load(book_id: str) -> dict:
-    return json.loads((BOOKS_DIR / f"{book_id}.json").read_text("utf-8"))
+    return json.loads(_path(book_id).read_text("utf-8"))
 
 
 def reload() -> None:
@@ -18,9 +29,9 @@ def reload() -> None:
 
 
 def get(book_id: str) -> dict:
-    path = BOOKS_DIR / f"{book_id}.json"
-    if not re.fullmatch(r"[a-z0-9-]+", book_id) or not path.exists():
+    if not re.fullmatch(r"[a-z0-9-]+", book_id):
         raise KeyError(book_id)
+    _path(book_id)
     return _load(book_id)
 
 
@@ -43,7 +54,7 @@ def words(book_id: str, n: int) -> int:
 def hosted() -> list[dict]:
     """Книги, текст которых есть в приложении (без текстов глав — для списка)."""
     out = []
-    for f in sorted(BOOKS_DIR.glob("*.json")):
+    for f in sorted([*BOOKS_DIR.glob("*.json"), *ADDED_DIR.glob("*.json")]):
         b = get(f.stem)
         out.append({k: b[k] for k in ("id", "title", "author", "lang", "grade", "tags")}
                    | {"chapters": [{"n": c["n"], "title": c["title"]} for c in b["chapters"]]})
@@ -93,6 +104,6 @@ def add_book(title: str, author: str, lang: str, grade: int, text: str) -> dict:
     book_id = slugify(title)
     book = {"id": book_id, "title": title, "author": author, "lang": lang, "grade": grade,
             "tags": [], "source": "добавлено учителем", "chapters": chapters}
-    (BOOKS_DIR / f"{book_id}.json").write_text(json.dumps(book, ensure_ascii=False, indent=1), "utf-8")
+    (ADDED_DIR / f"{book_id}.json").write_text(json.dumps(book, ensure_ascii=False, indent=1), "utf-8")
     reload()
     return book
