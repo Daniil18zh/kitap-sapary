@@ -570,9 +570,11 @@ async function viewCheck(bookId, n) {
       app.innerHTML = `${steps()}<h2>✍️ ${t("open_q")}</h2><p class="openq">${esc(c.open_q)}</p>
         <div class="row" style="align-items:flex-start"><textarea id="oa" rows="6" class="grow" placeholder="${t("open_ph")}">${esc(ans.open_answer)}</textarea>
         <button class="mic" id="mic" title="${t("mic")}" aria-label="${t("mic")}">${icon("mic", 24)}</button></div>
+        <p class="paste-hint" id="oaHint" role="status" aria-live="polite"></p>
         <p class="small muted" id="micst"></p>
         <button class="btn block" id="nx" style="margin-top:12px">${t("next")}</button>`;
       setupMic($("#mic"), $("#oa"), () => (ans.voice = true));
+      noPaste($("#oa"), $("#oaHint")); // только это поле: ответ по главе пишут сами
       $("#nx").onclick = () => { ans.open_answer = $("#oa").value; step++; render(); };
     } else {
       app.innerHTML = `${steps()}<h2>${t("emotion")}</h2>
@@ -588,6 +590,31 @@ async function viewCheck(bookId, n) {
     }
   };
   render();
+}
+
+// Запрет вставки ТОЛЬКО в одно поле (ответ по главе в проверке). Остальные поля сайта не трогаем.
+// Ловим все пути вставки: Ctrl/Cmd+V и Shift+Insert, вставку из меню и на телефоне (paste/beforeinput),
+// перетаскивание текста (drop). Голосовой ввод (кнопка 🎤) работает — он пишет в поле сам, а не вставкой.
+function noPaste(field, hint) {
+  if (!field) return;
+  let timer;
+  const block = (e) => {
+    e.preventDefault();
+    hint.textContent = t("paste_no");
+    hint.classList.add("show");
+    field.classList.remove("nudge"); void field.offsetWidth; field.classList.add("nudge");
+    clearTimeout(timer);
+    timer = setTimeout(() => hint.classList.remove("show"), 3500);
+  };
+  field.addEventListener("paste", block);
+  field.addEventListener("drop", block);
+  field.addEventListener("dragover", (e) => e.preventDefault()); // иначе курсор показывает «можно бросить»
+  field.addEventListener("beforeinput", (e) => { if (/^insertFrom(Paste|Drop|PasteAsQuotation)$/.test(e.inputType)) block(e); });
+  field.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (((e.ctrlKey || e.metaKey) && (k === "v" || k === "м")) || (e.shiftKey && e.key === "Insert")) block(e);
+  });
+  field.setAttribute("autocomplete", "off");
 }
 
 let recog = null;
