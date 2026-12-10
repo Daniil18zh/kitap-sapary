@@ -30,8 +30,8 @@ const GEO_LABELS = [
   [40.40, 50.40, -62, "Дон", "Дон", "g-river"],
   [58.95, 53.40, -78, "Уральские горы", "Орал таулары", "g-mount"],
   [53.00, 54.05, 0, "Оренбургская губерния", "Орынбор губерниясы", "g-region"],
-  [57.80, 48.70, 0, "Казахская степь", "Қазақ даласы", "g-region g-kz"],
-  [57.80, 48.25, 0, "Младший жуз", "Кіші жүз", "g-sub"],
+  [55.30, 51.12, 0, "Казахская степь", "Қазақ даласы", "g-region g-kz"],
+  [55.30, 50.86, 0, "Младший жуз", "Кіші жүз", "g-sub"],
   [50.30, 45.85, 0, "Каспийское море", "Каспий теңізі", "g-sea"],
 ];
 const gp = ([lon, lat]) => [(lon - GEO.lon0) * GEO.kx * GEO.k, (GEO.lat1 - lat) * GEO.k];
@@ -99,7 +99,8 @@ function geoMap(bookId, chapters, lang, labels, horse) {
   const { passedN, curN } = bookProgress(chapters);
   const wide = isWideMap();
   // какой кусок карты показать: на компьютере весь путь до Москвы, на телефоне — степь от Казани до Оренбурга
-  const vb = wide ? [96, 68, 1626, 1125] : (() => { const [x0, y0] = gpLL(46.0, 56.6), [x1, y1] = gpLL(56.9, 50.3); return [x0, y0, x1 - x0, y1 - y0]; })();
+  const box = wide ? [36.2, 56.55, 60.6, 49.9] : [46.3, 56.5, 56.75, 50.2]; // запад, север, восток, юг
+  const vb = (() => { const [x0, y0] = gpLL(box[0], box[1]), [x1, y1] = gpLL(box[2], box[3]); return [x0, y0, x1 - x0, y1 - y0]; })();
   const u = mapPx(vb[2]); // единиц на пиксель
   const fs = (px) => (px * u).toFixed(1);
 
@@ -138,13 +139,15 @@ function geoMap(bookId, chapters, lang, labels, horse) {
 
   const rivers = GEO.rivers.map((r) => `<path d="${r.d}" class="g-riv" style="stroke-width:${(r.w * 0.9).toFixed(1)}"/>`).join("");
   const rlabels = GEO_LABELS.map(([lon, lat, rot, ru, kz, cls]) => {
-    if (!wide && ru === "Оренбургская губерния") [lon, lat] = [52.6, 54.85];
+    // на телефоне карта — небольшой фон: оставляем только главные подписи
+    if (!wide && (cls.includes("g-mount") || ru === "Оренбургская губерния" || ru === "Кама")) return "";
+    if (cls.includes("g-kz") || ru === "Младший жуз") [lon, lat] = [wide ? 56.6 : 52.9, (wide ? 50.75 : 50.72) - (ru === "Младший жуз" ? 0.24 : 0)];
     const [x, y] = gpLL(lon, lat);
     const size = cls.includes("g-region") ? 15 : cls.includes("g-sub") ? 11 : cls.includes("g-mount") ? 12 : cls.includes("g-sea") ? 13 : 12;
     return `<text x="${x.toFixed(0)}" y="${y.toFixed(0)}" transform="rotate(${rot} ${x.toFixed(0)} ${y.toFixed(0)})" text-anchor="middle" class="${cls}" style="font-size:${fs(size)}px">${esc(kk ? kz : ru)}</text>`;
   }).join("");
   // города-ориентиры; у самого края видимой части не подписываем — там подпись обрежется
-  const context = GEO_CONTEXT.map((c) => {
+  const context = !wide ? "" : GEO_CONTEXT.map((c) => {
     const [x, y] = gp(c.ll);
     if (x < vb[0] + 70 * u || x > vb[0] + vb[2] - 90 * u || y < vb[1] + 20 * u || y > vb[1] + vb[3] - 40 * u) return "";
     const tx = c.left ? x - 6 * u : x + 6 * u;
@@ -165,11 +168,13 @@ function geoMap(bookId, chapters, lang, labels, horse) {
     else if (k === "berda") mark = glyph("camp", x, y + 6 * u, s);
     else mark = `<circle cx="${x}" cy="${y}" r="${fs(6)}" class="g-town"/><circle cx="${x}" cy="${y}" r="${fs(2.2)}" class="g-town-in"/>`;
     const [dx, dy] = LBL[k];
+    const info = PLACE_INFO[k];
     // на телефоне длинное название над значком — в две строки
     const lines = !wide && k === "berda" ? name(p).split(" ") : [name(p)];
     const tx = x + dx * 16 * u, ty = y + (dy > 0 ? 26 * u : dy < 0 ? -24 * u - (lines.length - 1) * 30 * u : 5 * u);
     const anchor = dx > 0 ? "start" : dx < 0 ? "end" : "middle";
-    return `<g class="g-place ${seen ? "seen" : "ahead"} ${k === curKey ? "here" : ""}">${mark}
+    return `<g class="g-place ${seen ? "seen" : "ahead"} ${k === curKey ? "here" : ""}" data-place="${k}" role="button" tabindex="0" aria-label="${esc(name(p))}">
+      <circle cx="${x}" cy="${y}" r="${fs(22)}" class="g-hit"/>${info?.img ? `<circle cx="${x}" cy="${y}" r="${fs(11)}" class="g-has-card"/>` : ""}${mark}
       <text x="${tx.toFixed(0)}" y="${ty.toFixed(0)}" text-anchor="${anchor}" class="g-name" style="font-size:${fs(14)}px">${lines.map((l, i) => `<tspan x="${tx.toFixed(0)}" dy="${i ? fs(15) : 0}">${esc(l)}</tspan>`).join("")}</text>
       <text x="${tx.toFixed(0)}" y="${(ty + (15 + (lines.length - 1) * 15) * u).toFixed(0)}" text-anchor="${anchor}" class="g-ch" style="font-size:${fs(11)}px">${esc(labels.chs(chOf(k)))}</text></g>`;
   }).join("");
@@ -177,8 +182,8 @@ function geoMap(bookId, chapters, lang, labels, horse) {
   // где герой сейчас
   const herePt = curKey === "peterburg" ? exit : gp(GEO_LL[curKey] || GEO_LL.simbirsk);
   const hs = 60 * u;
-  const here = `<circle cx="${herePt[0]}" cy="${herePt[1]}" r="${fs(16)}" class="g-pulse"/>
-    <g transform="translate(${(herePt[0] - hs * 0.42).toFixed(1)} ${(herePt[1] - hs * 0.98).toFixed(1)}) scale(${(hs / 56).toFixed(3)})">${horse}</g>`;
+  const here = `<g class="g-here"><circle cx="${herePt[0]}" cy="${herePt[1]}" r="${fs(16)}" class="g-pulse"/>
+    <g transform="translate(${(herePt[0] - hs * 0.42).toFixed(1)} ${(herePt[1] - hs * 0.98).toFixed(1)}) scale(${(hs / 56).toFixed(3)})">${horse}</g></g>`;
 
   // компас и масштаб — в углах видимой части
   const cx = vb[0] + vb[2] - 52 * u, cy = vb[1] + 60 * u, cr = 30 * u;
@@ -187,33 +192,26 @@ function geoMap(bookId, chapters, lang, labels, horse) {
     <path d="M0-30L5 0 0 30-5 0z" class="g-c-a"/><path d="M0-30L5 0H-5z" class="g-c-n"/><path d="M-30 0L0-4 30 0 0 4z" class="g-c-b"/>
     <text y="-35" text-anchor="middle" style="font-size:12px">${kk ? "С" : "С"}</text></g>`;
   const verst = (100 * 1.0668 / 111.2) * GEO.k; // 100 вёрст в единицах карты
-  const sx = vb[0] + 22 * u, sy = vb[1] + vb[3] - 22 * u;
+  const sx = cx - 70 * u - verst * 2, sy = cy + 4 * u;
   const scale = `<g class="g-scale"><path d="M${sx} ${sy}h${verst * 2}" class="g-sc-line"/>
     <path d="M${sx} ${sy - 4 * u}h${verst}v${8 * u}h${-verst}z" class="g-sc-fill"/><path d="M${sx + verst} ${sy - 4 * u}h${verst}v${8 * u}h${-verst}z" class="g-sc-empty"/>
     <text x="${sx}" y="${sy - 9 * u}" style="font-size:${fs(10)}px">0</text><text x="${sx + verst}" y="${sy - 9 * u}" text-anchor="middle" style="font-size:${fs(10)}px">100</text>
     <text x="${sx + verst * 2}" y="${sy - 9 * u}" text-anchor="middle" style="font-size:${fs(10)}px">200 ${kk ? "шақырым" : "вёрст"}</text></g>`;
 
   // стрелка к Петербургу
-  const toPb = `<g class="g-exit ${finished || curKey === "peterburg" ? "seen" : "ahead"}">
-    <text x="${(exit[0] + 4 * u).toFixed(0)}" y="${(exit[1] + (wide ? -30 : 34) * u).toFixed(0)}" class="g-name" style="font-size:${fs(13)}px">↖ ${esc(name(pb))}</text>
-    <text x="${(exit[0] + 18 * u).toFixed(0)}" y="${(exit[1] + (wide ? -15 : 49) * u).toFixed(0)}" class="g-ch" style="font-size:${fs(11)}px">${esc(labels.chs("14"))}</text></g>`;
+  const toPb = `<g class="g-exit ${finished || curKey === "peterburg" ? "seen" : "ahead"}" data-place="peterburg" role="button" tabindex="0" aria-label="${esc(name(pb))}">
+    <circle cx="${exit[0]}" cy="${exit[1]}" r="${fs(26)}" class="g-hit"/>
+    <text x="${(exit[0] + 4 * u).toFixed(0)}" y="${(exit[1] + 34 * u).toFixed(0)}" class="g-name" style="font-size:${fs(13)}px">↖ ${esc(name(pb))}</text>
+    <text x="${(exit[0] + 18 * u).toFixed(0)}" y="${(exit[1] + 49 * u).toFixed(0)}" class="g-ch" style="font-size:${fs(11)}px">${esc(labels.chs("14"))}</text></g>`;
 
-  const where = curKey === "peterburg" ? name(pb) : name(R.places[curKey]);
-  return `<section class="parch geo-card">
-    <header class="parch-head">
-      <div><h2>${esc(labels.route_t)}</h2><p>${esc(labels.route_sub(where))}</p></div>
-      <ul class="legend"><li><i class="lg-done"></i>${esc(labels.lg_done)}</li><li><i class="lg-ahead"></i>${esc(labels.lg_ahead)}</li><li><i class="lg-here"></i>${esc(labels.lg_here)}</li></ul>
-    </header>
-    <div class="geo-frame"><svg class="geo" viewBox="${vb.map((v) => v.toFixed(0)).join(" ")}" role="img" aria-label="${esc(labels.route_t)}">
+  return `<div class="jmap"><svg class="geo" viewBox="${vb.map((v) => v.toFixed(0)).join(" ")}" role="img" aria-label="${esc(labels.route_t)}">
       <image href="/static/maps/grinev.jpg" x="0" y="0" width="${GEO.w}" height="${GEO.h}" preserveAspectRatio="none"/>
       <g class="g-grid" style="stroke-width:${fs(0.8)}">${grid}</g>
       ${rivers}${rlabels}${context}
       <path d="${smoothPath(all)}" class="g-route" style="stroke-width:${fs(2.2)};stroke-dasharray:${fs(7)} ${fs(6)}"/>
-      ${donePts.length > 1 ? `<path d="${smoothPath(donePts)}" class="g-route-done" style="stroke-width:${fs(3.6)}"/>` : ""}
-      ${places}${toPb}${compass}${scale}${here}
-    </svg></div>
-    <p class="parch-note">${esc(labels.kz_note)}</p>
-  </section>`;
+      ${donePts.length > 1 ? `<path d="${smoothPath(donePts)}" pathLength="1" class="g-route-done draw" style="stroke-width:${fs(3.6)}"/>` : ""}
+      ${places}${toPb}${compass}${wide ? scale : ""}${here}
+    </svg></div>`;
 }
 
 // ---------- 2. дорога глав на той же бумаге ----------
@@ -286,7 +284,9 @@ function roadMap(book, horse, labels) {
     const [x, y] = pts[i];
     const cands = wide ? [[x, y - 70], [x - 60, y - 64], [x + 60, y - 64]] : x < 180 ? [[x - 2, y - 66], [x + 10, y + 74], [x - 40, y + 60]] : [[x + 2, y - 66], [x - 10, y + 74], [x + 40, y + 60]];
     const spot = cands.find((p) => tagBoxes.every(([a, b, cc, d]) => p[0] < a - 24 || p[0] > cc + 24 || p[1] < b - 4 || p[1] > d + 40)) || cands[0];
-    marks += glyph(PLACE_ICON[here.kind] || "town", spot[0], spot[1] + 14, wide ? 1.35 : 1.15, i > cur && cur >= 0 ? "faded" : "");
+    const key = ROUTES[book.id]?.chapters[c.n - 1];
+    marks += `<g class="r-mark" data-place="${key}" role="button" tabindex="0" aria-label="${esc(labels.place?.(c.n) || "")}">
+      <circle cx="${spot[0]}" cy="${spot[1]}" r="30" class="g-hit"/>${glyph(PLACE_ICON[here.kind] || "town", spot[0], spot[1] + 14, wide ? 1.35 : 1.15, i > cur && cur >= 0 ? "faded" : "")}</g>`;
     used.push(spot);
   });
   // россыпь: деревья, холмы, юрты, трава, птицы
@@ -305,11 +305,25 @@ function roadMap(book, horse, labels) {
     <text transform="translate(${r.lx} ${r.ly}) rotate(${wide ? r.rot : r.rot})" class="r-rname">${esc(labels.river[r.key])}</text>`).join("");
 
   const fogY = cur >= 0 ? pts[cur][1] + (wide ? 150 : 80) : H;
+  // буран над главой 2: снег метёт косо, только в этом месте дороги
+  const bi = ch.findIndex((c) => routePlace(book.id, c.n)?.kind === "snow");
+  let snow = "";
+  if (bi >= 0) {
+    const [bx, by] = pts[bi], r2 = rng(97);
+    snow = `<g class="r-snow" aria-hidden="true">${Array.from({ length: 34 }, (_, j) => {
+      const x = bx - 120 + r2() * 240, y = by - 70 + r2() * 140, d = (2.4 + r2() * 2.2).toFixed(2), dl = (-r2() * 4).toFixed(2);
+      return `<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${(1 + r2() * 1.6).toFixed(1)}" style="animation-duration:${d}s;animation-delay:${dl}s"/>`;
+    }).join("")}</g>`;
+  }
   const svg = `<svg class="road-svg" viewBox="0 0 ${W} ${H}" aria-hidden="true">
-    <defs><linearGradient id="rFog" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${PAPER}" stop-opacity="0"/><stop offset=".3" stop-color="${PAPER}" stop-opacity=".55"/><stop offset="1" stop-color="${PAPER}" stop-opacity=".7"/></linearGradient></defs>
+    <defs><filter id="rRough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="5"/></filter>
+      <linearGradient id="rFog" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${PAPER}" stop-opacity="0"/><stop offset=".3" stop-color="${PAPER}" stop-opacity=".55"/><stop offset="1" stop-color="${PAPER}" stop-opacity=".7"/></linearGradient></defs>
     ${riverSvg}
-    <path d="${road}" class="r-road-edge"/><path d="${road}" class="r-road"/>
-    ${doneRoad ? `<path d="${doneRoad}" class="r-done"/>` : ""}
+    <g filter="url(#rRough)"><path d="${road}" class="r-road-edge"/><path d="${road}" class="r-road"/>
+      <path d="${road}" class="r-ruts"/><path d="${road}" class="r-road-mid"/></g>
+    <g class="r-posts"></g>
+    ${doneRoad ? `<path d="${doneRoad}" pathLength="1" class="r-done draw"/><g class="r-hooves"></g>` : ""}
+    ${snow}
     <rect x="0" y="${fogY}" width="${W}" height="${Math.max(0, H - fogY)}" fill="url(#rFog)"/>
     ${decor}${marks}
     <g transform="translate(${finish[0]} ${finish[1]})" class="glyph"><path d="M0 0V-34"/><path d="M0-34h20l-6 6 6 6H0z" class="i-red"/></g>
@@ -331,8 +345,128 @@ function roadMap(book, horse, labels) {
       <div class="rtag"><small>${esc(labels.ch(c.n))}${place ? ` · ${esc(place)}` : ""}</small><b>${esc(name)}</b><span>${sub}</span></div></div>`;
   }).join("");
 
-  return `<section class="parch road-card">
-    <header class="parch-head"><div><h2>${esc(labels.road_t)}</h2><p>${esc(labels.road_sub(Math.max(0, lastPassed + 1), n))}</p></div></header>
-    <div class="road-wrap" style="aspect-ratio:${W}/${H}">${svg}${nodes}</div>
+  return `<div class="road-wrap" style="aspect-ratio:${W}/${H}">${svg}${nodes}</div>`;
+}
+
+// ---------- одна карточка: сверху карта-фон, ниже дорога глав ----------
+function journeyCard(book, lang, labels, horseGeo, horseRoad) {
+  const R = ROUTES[book.id];
+  const { curN, passedN } = bookProgress(book.chapters);
+  const k = R?.chapters[curN - 1];
+  const where = k ? (lang === "kk" ? R.places[k].kk : R.places[k].ru).replace("\n", " ") : "";
+  return `<section class="parch jcard">
+    <header class="parch-head">
+      <div><h2>${esc(labels.route_t)}</h2><p>${esc(labels.route_sub(where))} · ${esc(labels.road_sub(passedN, book.chapters.length))}</p></div>
+      <ul class="legend"><li><i class="lg-done"></i>${esc(labels.lg_done)}</li><li><i class="lg-ahead"></i>${esc(labels.lg_ahead)}</li><li><i class="lg-here"></i>${esc(labels.lg_here)}</li></ul>
+    </header>
+    ${geoMap(book.id, book.chapters, lang, labels, horseGeo)}
+    <p class="jhint">${esc(labels.tap_place)}</p>
+    ${roadMap(book, horseRoad, labels)}
+    <p class="parch-note">${esc(labels.kz_note)}</p>
   </section>`;
+}
+
+// после вставки в страницу: вешки вдоль дороги, следы копыт на пройденном пути, нажатия на места
+function journeyLive(root, book, lang, labels) {
+  const road = root.querySelector(".r-road"), posts = root.querySelector(".r-posts");
+  const nodes = [...root.querySelectorAll(".rstop")].map((el) => {
+    const svg = root.querySelector(".road-svg").viewBox.baseVal;
+    return [parseFloat(el.style.left) / 100 * svg.width, parseFloat(el.style.top) / 100 * svg.height];
+  });
+  const far = (p, d) => nodes.every(([x, y]) => Math.hypot(x - p.x, y - p.y) > d);
+  if (road && posts) {
+    // полосатые вёрстовые столбы у обочины, как на старых трактах
+    const L = road.getTotalLength();
+    let html = "";
+    for (let l = 110; l < L - 60; l += 175) {
+      const p = road.getPointAtLength(l), q = road.getPointAtLength(l + 2);
+      if (!far(p, 54)) continue;
+      const nx = -(q.y - p.y), ny = q.x - p.x, nl = Math.hypot(nx, ny) || 1;
+      const x = p.x + (nx / nl) * 13, y = p.y + (ny / nl) * 13;
+      html += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><path d="M0 0v-15" class="post-s"/><path d="M-1.6-15h3.2v3h-3.2zM-1.6-9h3.2v3h-3.2z" class="post-b"/></g>`;
+    }
+    posts.innerHTML = html;
+  }
+  const done = root.querySelector(".r-done"), hooves = root.querySelector(".r-hooves");
+  if (done && hooves) {
+    // отпечатки копыт тұлпара по пройденной дороге
+    const L = done.getTotalLength();
+    let html = "", side = 1;
+    for (let l = 30; l < L - 20; l += 26, side = -side) {
+      const p = done.getPointAtLength(l), q = done.getPointAtLength(l + 1);
+      if (!far(p, 38)) continue;
+      const a = (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI + 90;
+      html += `<path transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)}) rotate(${a.toFixed(0)}) translate(${side * 4} 0)" d="M-2.6 1.6a2.8 3 0 1 1 5.2 0l-1.3-1a1.3 1.3 0 0 0-2.6 0z" class="hoof"/>`;
+    }
+    hooves.innerHTML = html;
+  }
+  root.querySelectorAll("[data-place]").forEach((el) => {
+    const open = () => openPlace(el.dataset.place, book, lang, labels);
+    el.addEventListener("click", open);
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+  });
+}
+
+// ---------- карточка места: гравюра, что там было, главы ----------
+const PLACE_INFO = {
+  simbirsk: {
+    img: [["simbirsk.jpg", "Симбирск, 1865. Фото неизвестного автора", "Симбирск, 1865. Белгісіз автордың суреті"]],
+    ru: "Симбирская губерния — родные места Гринёвых. Отсюда отец отправляет Петрушу служить в Оренбург, а в симбирском трактире юноша проигрывает Зурину сто рублей.",
+    kk: "Симбирск губерниясы — Гриневтердің туған жері. Әкесі Петрушаны осы жерден Орынборға қызметке аттандырады, ал Симбирск қонақүйінде жас жігіт Зуринге жүз сом ұтылып қалады.",
+  },
+  buran: {
+    ru: "По дороге в Оренбург кибитку настигает буран. Незнакомец-вожатый выводит путников к умёту, и Петруша дарит ему заячий тулуп — этот подарок ещё спасёт ему жизнь.",
+    kk: "Орынборға бара жатқанда күймені боран басады. Бейтаныс жолбасшы жолаушыларды қонақжайға алып шығады, ал Петруша оған қоян ішігін сыйлайды — бұл сыйлық кейін оның өмірін сақтап қалады.",
+  },
+  belogorsk: {
+    img: [["belogorsk.jpg", "В. Г. Перов. «Суд Пугачёва», 1875", "В. Г. Перов. «Пугачев соты», 1875"],
+      ["masha.jpg", "П. П. Соколов. Маша и Гринёв. Иллюстрация к повести", "П. П. Соколов. Маша мен Гринев. Повестке салынған сурет"]],
+    ru: "Маленькая крепость на Яике, в сорока верстах от Оренбурга. Здесь Гринёв служит, влюбляется в Машу Миронову, дерётся на дуэли со Швабриным — и видит, как крепость берёт Пугачёв.",
+    kk: "Орынбордан қырық шақырым жердегі Жайық бойындағы шағын бекініс. Гринев осында қызмет етеді, Маша Мироноваға ғашық болады, Швабринмен жекпе-жекке шығады — және Пугачевтің бекіністі алғанын көреді.",
+  },
+  orenburg: {
+    img: [["orenburg.jpg", "А. И. Ригельман. Перспектива города Оренбурга, 1760", "А. И. Ригельман. Орынбор қаласының келбеті, 1760"]],
+    ru: "Губернский город-крепость на Яике. Гринёв переживает здесь осаду Пугачёва и голод — и получает отчаянное письмо от Маши.",
+    kk: "Жайық бойындағы губерниялық қала-бекініс. Гринев мұнда Пугачевтің қоршауын, аштықты бастан кешіреді және Машадан үмітсіз хат алады.",
+  },
+  berda: {
+    ru: "Бердская слобода под Оренбургом — ставка Пугачёва. Сюда приводят Гринёва, и самозванец соглашается ехать с ним выручать Машу.",
+    kk: "Орынбор түбіндегі Берда слободасы — Пугачевтің ордасы. Гриневті осында әкеледі, ал Пугачев онымен бірге Машаны құтқаруға баруға келіседі.",
+  },
+  kazan: {
+    img: [["kazan.jpg", "Вид Казани. Гравюра XVIII века", "Қазан көрінісі. XVIII ғасыр гравюрасы"]],
+    ru: "После разгрома Пугачёва Гринёва арестовывают и везут в Казань, сожжённую бунтовщиками. Оттуда — в Петербург, на суд.",
+    kk: "Пугачев жеңілгеннен кейін Гриневті тұтқындап, көтерілісшілер өртеген Қазанға әкеледі. Ол жерден — Петерборға, сотқа.",
+  },
+  peterburg: {
+    img: [["peterburg.jpg", "П. П. Соколов. Маша у императрицы. Иллюстрация к повести", "П. П. Соколов. Маша патшайымның алдында. Повестке салынған сурет"]],
+    ru: "Маша едет в Царское Село и в саду встречает императрицу Екатерину II. Та выслушивает её и прощает Гринёва.",
+    kk: "Маша Царское Село-ға барып, бақта Екатерина II патшайыммен кездеседі. Патшайым оны тыңдап, Гриневті кешіреді.",
+  },
+};
+
+function openPlace(key, book, lang, labels) {
+  const R = ROUTES[book.id], p = R?.places[key], info = PLACE_INFO[key];
+  if (!p || !info) return;
+  const kk = lang === "kk";
+  const chs = book.chapters.filter((c) => R.chapters[c.n - 1] === key);
+  const chips = chs.map((c) => {
+    const nm = c.title.split(". ").slice(1).join(". ") || c.title;
+    const inner = `<b>${c.n}</b> ${esc(nm)}`;
+    return c.status === "locked" ? `<span class="pl-ch locked">${inner}</span>` : `<a class="pl-ch ${c.status}" href="#/read/${book.id}/${c.n}">${inner}</a>`;
+  }).join("");
+  const imgs = (info.img || []).map(([f, ru, kz]) => `<figure><img src="/static/maps/places/${f}" alt="${esc(kk ? kz : ru)}" loading="lazy"><figcaption>${esc(kk ? kz : ru)}</figcaption></figure>`).join("");
+  let dlg = $("#sheet");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "sheet"; dlg.className = "sheet"; document.body.append(dlg); }
+  dlg.innerHTML = `<div class="sh place-sh"><button class="sh-x" id="shX" aria-label="${esc(labels.close)}">×</button>
+    ${imgs ? `<div class="pl-imgs n${(info.img || []).length}">${imgs}</div>` : ""}
+    <h2>${esc((kk ? p.kk : p.ru).replace("\n", " "))}</h2>
+    <p class="pl-text">${esc(kk ? info.kk : info.ru)}</p>
+    <h3>${esc(labels.place_chs)}</h3><div class="pl-chs">${chips}</div>
+    ${imgs ? `<p class="pl-src">${esc(labels.img_src)}</p>` : ""}</div>`;
+  const close = () => dlg.close();
+  $("#shX", dlg).onclick = close;
+  dlg.onclick = (e) => { if (e.target === dlg) close(); };
+  dlg.querySelectorAll("a").forEach((a) => a.addEventListener("click", close));
+  dlg.showModal();
 }

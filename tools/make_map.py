@@ -48,10 +48,64 @@ rel = ndimage.gaussian_filter(rel, 0.8)
 # только местный рельеф: убираем крупные ступени яркости (швы между листами съёмки)
 hp = rel - ndimage.gaussian_filter(rel, 22)
 shade = np.clip(1 + hp * 1.7, 0.74, 1.07)
+# природные зоны, акварелью: леса (по данным о покрове), лесостепь, ковыльная степь, полупустыня на юге
+cov6 = ndimage.gaussian_filter(lum, 7)
+forest = np.clip((np.percentile(cov6, 62) - cov6) * 9, 0, 1)
+forest = ndimage.gaussian_filter(forest, 4)
+lat_img = LAT1 - (np.arange(OUT_H) / K)[:, None] * np.ones((1, OUT_W))
+lon_img = LON0 + (np.arange(OUT_W) / (KX * K))[None, :] * np.ones((OUT_H, 1))
+semi = np.clip((49.6 - lat_img) / 1.6, 0, 1) * np.clip((lon_img - 44.5) / 2, 0, 1)   # Прикаспий
+steppe = np.clip((54.2 - lat_img) / 2.2, 0, 1) * (1 - semi)
 paper = np.array([0.945, 0.895, 0.785], dtype=np.float32)
-olive = np.array([0.84, 0.83, 0.67], dtype=np.float32)
-land = paper * (1 - forest[..., None] * 0.55) + olive * forest[..., None] * 0.55
+C_FOREST = np.array([0.74, 0.77, 0.6], dtype=np.float32)
+C_STEPPE = np.array([0.95, 0.87, 0.68], dtype=np.float32)
+C_SEMI = np.array([0.95, 0.9, 0.8], dtype=np.float32)
+land = paper.copy() * np.ones((OUT_H, OUT_W, 1), dtype=np.float32)
+land = land * (1 - steppe[..., None] * 0.7) + C_STEPPE * steppe[..., None] * 0.7
+land = land * (1 - semi[..., None] * 0.8) + C_SEMI * semi[..., None] * 0.8
+land = land * (1 - forest[..., None] * 0.62) + C_FOREST * forest[..., None] * 0.62
 land = land * shade[..., None]
+
+# гравировка пером: штрихи по склонам гор, деревца в лесах, кустики ковыля в степи, точки в полупустыне
+from PIL import ImageDraw
+SS = 2
+ink = Image.new("L", (OUT_W * SS, OUT_H * SS), 0)
+dr = ImageDraw.Draw(ink)
+rng_e = np.random.default_rng(3)
+gy, gx = np.gradient(ndimage.gaussian_filter(rel, 3))
+rough = ndimage.gaussian_filter(np.abs(hp), 8)
+rq = np.percentile(rough, 95)
+for y in range(4, OUT_H - 4, 4):
+    for x in range(4, OUT_W - 4, 4):
+        if sea[y, x] or rough[y, x] < rq or lon_img[y, x] < 56.2:
+            continue
+        dark = -hp[y, x]
+        if dark < 0.008:
+            continue
+        g = np.hypot(gx[y, x], gy[y, x]) + 1e-6
+        ux, uy = gx[y, x] / g, gy[y, x] / g      # вдоль склона
+        L = 2.2 + min(4.5, abs(dark) * 70)
+        jx, jy = rng_e.uniform(-1.6, 1.6, 2)
+        a = int(np.clip(60 + dark * 2200, 50, 170))
+        dr.line([((x + jx - ux * L) * SS, (y + jy - uy * L) * SS), ((x + jx + ux * L) * SS, (y + jy + uy * L) * SS)], fill=a, width=SS)
+for y in range(6, OUT_H - 6, 15):
+    for x in range(6, OUT_W - 6, 15):
+        jx, jy = rng_e.uniform(-5, 5, 2); X, Y = int(x + jx), int(y + jy)
+        if sea[Y, X]:
+            continue
+        if forest[Y, X] > 0.45 and rng_e.random() < forest[Y, X]:
+            r = rng_e.uniform(2.0, 2.8)
+            dr.ellipse([(X - r) * SS, (Y - r * 1.15) * SS, (X + r) * SS, (Y + r * 0.85) * SS], outline=150, width=SS)
+            dr.line([(X * SS, (Y + r * 0.8) * SS), (X * SS, (Y + r * 1.8) * SS)], fill=150, width=SS)
+            dr.line([((X + r * .35) * SS, (Y - r * .1) * SS), ((X + r * .9) * SS, (Y + r * .5) * SS)], fill=110, width=SS)
+        elif steppe[Y, X] > 0.5 and forest[Y, X] < 0.2 and rough[Y, X] < rq * 0.8 and rng_e.random() < 0.07:
+            for dx_ in (-2, 0, 2):
+                dr.line([(X * SS, Y * SS), ((X + dx_ * 1.2) * SS, (Y - 3.4 + abs(dx_) * .5) * SS)], fill=80, width=SS)
+        elif semi[Y, X] > 0.5 and rng_e.random() < 0.35:
+            dr.point([(X * SS, Y * SS), ((X + 3) * SS, (Y + 1) * SS)], fill=120)
+ink = np.asarray(ink.resize((OUT_W, OUT_H), Image.LANCZOS)).astype(np.float32) / 255
+ink_col = np.array([0.36, 0.27, 0.16], dtype=np.float32)
+land = land * (1 - ink[..., None] * 0.75) + ink_col * ink[..., None] * 0.75
 
 # море: акварельная заливка и линии вдоль берега, как гравировали на старых картах
 dist = ndimage.distance_transform_edt(sea)

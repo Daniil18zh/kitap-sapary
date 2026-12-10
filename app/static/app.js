@@ -386,6 +386,7 @@ async function viewBook(bookId = BOOK) {
     route_t: t("route_t"), route_sub: (here) => t("route_sub", { place: here }),
     chs: (s) => t("map_chs", { s }), lg_done: t("lg_done"), lg_ahead: t("lg_ahead"), lg_here: t("lg_here"), kz_note: t("kz_note"),
     road_t: t("road_t"), road_sub: (a, b) => t("road_sub", { a, b }), river: { volga: t("r_volga"), yaik: t("r_yaik") },
+    tap_place: t("tap_place"), place_chs: t("place_chs"), img_src: t("img_src"), close: t("close"),
   };
   app.innerHTML = `
     <div class="book-head">${bookCover(b.id, b.title, b.author)}
@@ -394,8 +395,8 @@ async function viewBook(bookId = BOOK) {
     <div id="maps"></div>`;
   // карты перерисовываются, если экран сменился с телефона на компьютер и обратно
   const drawMaps = () => {
-    $("#maps").innerHTML = geoMap(b.id, b.chapters, LANG, labels, tulparSVG(ME.tulpar.level, 56, { id: "geo" })) +
-      roadMap(b, tulparSVG(ME.tulpar.level, 56, { id: "rider" }), labels);
+    $("#maps").innerHTML = journeyCard(b, LANG, labels, tulparSVG(ME.tulpar.level, 56, { id: "geo" }), tulparSVG(ME.tulpar.level, 56, { id: "rider" }));
+    journeyLive($("#maps"), b, LANG, labels);
   };
   drawMaps();
   let lastW = innerWidth;
