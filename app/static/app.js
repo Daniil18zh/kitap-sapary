@@ -520,7 +520,7 @@ async function viewMe() {
   app.innerHTML = `<h1>${esc(u.nick)}</h1><p class="muted">${esc(u.group?.name || "")}, ${esc(u.group?.school || "")}</p>
     ${tulparCard(ME.tulpar)}
     <div class="card"><h3>${t("badges")}</h3><div class="badges">${ME.achievements.map((a) => { const [nm, ds] = tBadge(a.code);
-      return `<div class="bd ${a.got ? "" : "off"}"><i>${BADGE_ICONS[a.code]}</i><b>${esc(nm)}</b>${esc(ds)}</div>`; }).join("")}</div></div>
+      return `<div class="bd ${a.got ? "" : "off"}"><i>${BADGE_ICONS[a.code]}</i><b>${esc(nm)}</b><span>${esc(ds)}</span></div>`; }).join("")}</div></div>
     <div class="card"><h3>${t("shelf")}</h3>${ME.shelf.map((s) => { const b = bt(s.book_id);
       return `<a class="rec" href="#/book/${b.id}">${bookCover(b.id, b.title, b.author, "sm")}<div class="grow"><b>${esc(b.title)}</b>
         <div class="small muted">${t("shelf_row", { n: s.passed })}${s.mode === "paper" ? ", " + t("shelf_paper") : ""}</div></div></a>`; }).join("") || `<p class="muted">${t("shelf_empty")}</p>`}

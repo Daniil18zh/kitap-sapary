@@ -122,7 +122,7 @@ function journeyMap(book, horse, labels) {
   const svg = `<svg class="terrain" viewBox="0 0 ${W} ${H}" aria-hidden="true">
     <defs>
       <linearGradient id="skyG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="k-sky1"/><stop offset="1" class="k-sky2"/></linearGradient>
-      <linearGradient id="fogG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="k-fog" stop-opacity="0"/><stop offset=".25" class="k-fog" stop-opacity=".55"/><stop offset="1" class="k-fog" stop-opacity=".72"/></linearGradient>
+      <linearGradient id="fogG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="k-fog" stop-opacity="0"/><stop offset=".25" class="k-fog" stop-opacity=".22"/><stop offset="1" class="k-fog" stop-opacity=".4"/></linearGradient>
     </defs>
     <rect width="${W}" height="${H}" class="k-land"/>
     <rect width="${W}" height="200" fill="url(#skyG)"/>
@@ -135,9 +135,10 @@ function journeyMap(book, horse, labels) {
     <text x="22" y="182" class="k-place">Баянаул</text>
     ${hills}
     ${flowers}
-    <path d="${full}" fill="none" class="k-road" stroke-width="20" stroke-linecap="round"/>
+    <path d="${full}" fill="none" class="k-road-edge" stroke-width="25" stroke-linecap="round"/>
+    <path d="${full}" fill="none" class="k-road" stroke-width="21" stroke-linecap="round"/>
     <path d="${full}" fill="none" class="k-dash" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round"/>
-    ${done ? `<path d="${done}" fill="none" class="k-done" stroke-width="5" stroke-linecap="round"/>` : ""}
+    ${done ? `<path d="${done}" fill="none" class="k-done-glow" stroke-width="14" stroke-linecap="round"/><path d="${done}" fill="none" class="k-done" stroke-width="6" stroke-linecap="round"/>` : ""}
     ${decor}
     <rect y="${fogY}" width="${W}" height="${H - fogY}" fill="url(#fogG)"/>
     <g transform="translate(180 ${H - 50})"><ellipse cx="0" cy="2" rx="18" ry="4" class="k-shadow"/><path d="M0 0V-34" class="k-wood-s" stroke-width="2"/>
