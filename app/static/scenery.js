@@ -219,17 +219,56 @@ function wrapWords(text, max) {
   if (line) lines.push(line);
   return lines.slice(0, 3);
 }
-function bookCover(id, title, author, cls = "") {
-  const [bg, art] = COVER_ART[id] || ["#3a3a6a", `<path d="M24 92q18-10 36 0q18-10 36 0V56q-18-10-36 0q-18-10-36 0z" fill="#f6ecd2"/><path d="M60 56v36" stroke="#3a3a6a" stroke-width="1.5"/>`];
+// Настоящие иллюстрации из старых изданий (Wikimedia Commons, общественное достояние) — app/static/covers/.
+// plain: картинка сама является обложкой или титулом с названием, поверх ничего не пишем.
+// Для книг, чьи иллюстрации ещё под авторским правом, остаётся нарисованная обложка из COVER_ART.
+const COVER_IMG = {
+  "kapitanskaya-dochka": { crop: "xMidYMin", plain: true, credit_kk: "«Современник» журналындағы алғашқы жарияланым, 1836", credit: "Первая публикация в журнале «Современник», 1836",
+    src: "https://commons.wikimedia.org/wiki/File:Captain%27s_Daughter_1837.jpg" },
+  revizor: { crop: "xMidYMid", plain: true, credit_kk: "Алғашқы басылымның титулы, Санкт-Петербург, 1836", credit: "Титул первого издания, Санкт-Петербург, 1836",
+    src: "https://commons.wikimedia.org/wiki/File:Nikolai_Gogol,_Revizor,_1836,_title_page.jpg" },
+  dubrovsky: { crop: "xMidYMid", plain: true, credit_kk: "Б. М. Кустодиев жасаған мұқаба, 1919", credit: "Обложка Б. М. Кустодиева, 1919",
+    src: "https://commons.wikimedia.org/wiki/File:Pushkin_Dubrovsky_1919.jpg" },
+  "taras-bulba": { crop: "xMidYMin", credit_kk: "Михай Зичи, иллюстрация, 1890 жылдар", credit: "Михай Зичи, иллюстрация, 1890-е",
+    src: "https://commons.wikimedia.org/wiki/File:Mihaly_Zichy-Taras_Bulba_Illustration_for_Story_N_Gogol_1890s.jpg" },
+  mtsyri: { crop: "xMidYMin", credit_kk: "К. О. Брож, иллюстрация, 1901 жылға дейін", credit: "К. О. Брож, иллюстрация, до 1901",
+    src: "https://commons.wikimedia.org/wiki/File:Иллюстрации_К.О.Брожа_к_произведению_Лермонтова_М._Ю._Мцыри_(cropped).jpg" },
+  "treasure-island": { crop: "xMidYMin", credit_kk: "Н. К. Уайет, иллюстрация, 1911", credit: "Н. К. Уайет, иллюстрация, 1911",
+    src: "https://commons.wikimedia.org/wiki/File:N._C._Wyeth_-_Treasure_Island_-_Captain_Bill_Bones.jpg" },
+  sherlock: { crop: "xMidYMid", credit_kk: "Сидни Пэджет, Холмс портреті, 1904", credit: "Сидни Пэджет, портрет Холмса, 1904",
+    src: "https://commons.wikimedia.org/wiki/File:Portrait_of_Sherlock_Holmes_by_Sidney_Paget-Cropped.jpg" },
+  "tom-sawyer": { crop: "xMidYMid", credit_kk: "Тру Уильямс, алғашқы басылымның иллюстрациясы, 1876", credit: "Тру Уильямс, иллюстрация первого издания, 1876",
+    src: "https://commons.wikimedia.org/wiki/File:Adventures_of_Tom_Sawyer-pg040.png" },
+  "kara-sozder": { crop: "xMidYMin", credit_kk: "Абай Құнанбайұлының фотосуреті, XIX ғасырдың соңы", credit: "Фотография Абая Кунанбаева, конец XIX века",
+    src: "https://commons.wikimedia.org/wiki/File:Abai_Kunanbaev.jpg" },
+  altynsarin: { crop: "xMidYMin", credit_kk: "Ыбырай Алтынсариннің портреті, XIX ғасыр", credit: "Портрет Ыбырая Алтынсарина, XIX век",
+    src: "https://commons.wikimedia.org/wiki/File:Altynsarin.jpg" },
+};
+function coverTitle(title, author, light) {
   const lines = wrapWords(title, 12);
   const fs = lines.some((l) => l.length > 10) ? 11.5 : 13;
-  const y0 = 130 - (lines.length - 1) * fs * 0.6;
+  const y0 = 132 - (lines.length - 1) * fs * 0.6;
+  return `<text x="60" y="${y0}" text-anchor="middle" class="cv-title${light ? " on-photo" : ""}">${lines.map((l, i) => `<tspan x="60" dy="${i ? fs * 1.15 : 0}" font-size="${fs}">${esc(l)}</tspan>`).join("")}</text>
+    <text x="60" y="156" text-anchor="middle" class="cv-author">${esc(author)}</text>`;
+}
+function bookCover(id, title, author, cls = "") {
+  const img = COVER_IMG[id];
+  if (img) {
+    return `<svg class="cover photo ${cls}" viewBox="0 0 120 170" role="img" aria-label="${esc(title)}">
+      <defs><linearGradient id="cvShade" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#120f26" stop-opacity="0"/><stop offset=".72" stop-color="#120f26" stop-opacity=".82"/><stop offset="1" stop-color="#120f26" stop-opacity=".95"/></linearGradient></defs>
+      <rect width="120" height="170" fill="#e8dcc0"/>
+      <image href="/static/covers/${id}.jpg" width="120" height="170" preserveAspectRatio="${img.crop} slice" class="cv-img"/>
+      ${img.plain ? "" : `<rect width="120" height="170" fill="url(#cvShade)"/>
+      <rect x="7" y="7" width="106" height="156" rx="2" fill="none" stroke="#c9a55a" stroke-width="1.2" opacity=".85"/>${coverTitle(title, author, true)}`}
+      <rect x="0" y="0" width="6" height="170" fill="#000" opacity=".22"/>
+    </svg>`;
+  }
+  const [bg, art] = COVER_ART[id] || ["#3a3a6a", `<path d="M24 92q18-10 36 0q18-10 36 0V56q-18-10-36 0q-18-10-36 0z" fill="#f6ecd2"/><path d="M60 56v36" stroke="#3a3a6a" stroke-width="1.5"/>`];
   return `<svg class="cover ${cls}" viewBox="0 0 120 170" role="img" aria-label="${esc(title)}">
     <rect width="120" height="170" rx="4" fill="${bg}"/>
     <rect x="7" y="7" width="106" height="156" rx="2" fill="none" stroke="#c9a55a" stroke-width="1.2" opacity=".9"/>
     <rect x="0" y="0" width="7" height="170" fill="#000" opacity=".18"/>
     <g>${art}</g>
-    <text x="60" y="${y0}" text-anchor="middle" class="cv-title">${lines.map((l, i) => `<tspan x="60" dy="${i ? fs * 1.15 : 0}" font-size="${fs}">${esc(l)}</tspan>`).join("")}</text>
-    <text x="60" y="156" text-anchor="middle" class="cv-author">${esc(author)}</text>
+    ${coverTitle(title, author, false)}
   </svg>`;
 }

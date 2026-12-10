@@ -515,7 +515,7 @@ async function viewPrizes() {
 async function viewMe() {
   await loadMe();
   const u = ME.user;
-  const books = await api(`/api/books?uid=${uid}`);
+  const [books, catalog] = await Promise.all([api(`/api/books?uid=${uid}`), api("/api/catalog")]);
   const bt = (id) => books.find((b) => b.id === id) || { id, title: id, author: "" };
   app.innerHTML = `<h1>${esc(u.nick)}</h1><p class="muted">${esc(u.group?.name || "")}, ${esc(u.group?.school || "")}</p>
     ${tulparCard(ME.tulpar)}
@@ -529,6 +529,10 @@ async function viewMe() {
       <div class="set-row"><span>${t("language")}</span><div class="seg" id="lang"><button data-l="ru">Русский</button><button data-l="kk">Қазақша</button></div></div>
       <div class="set-row"><span>${t("theme")}</span>${themeSeg()}</div></div>
     <div class="row"><a class="btn ghost grow" href="#/battle">${icon("swords", 18)} ${t("battle")}</a><a class="btn ghost grow" href="#/teacher">${icon("teach", 18)} ${t("teacher")}</a></div>
+    <details class="card credits"><summary>${t("credits")}</summary><p class="small muted">${t("credits_note")}</p>
+      ${catalog.filter((b) => COVER_IMG[b.id]).map((b) => `<div class="rec">${bookCover(b.id, b.title, b.author, "sm")}<div class="grow"><b>${esc(b.title)}</b>
+        <div class="small">${esc(LANG === "kk" ? COVER_IMG[b.id].credit_kk : COVER_IMG[b.id].credit)}</div>
+        <a class="small" href="${COVER_IMG[b.id].src}" target="_blank" rel="noopener">${t("credits_src")}: Wikimedia Commons</a></div></div>`).join("")}</details>
     <p style="text-align:center;margin-top:16px"><button class="btn ghost" id="out">${t("logout")}</button></p>`;
   bindLang(viewMe);
   bindTheme(viewMe);

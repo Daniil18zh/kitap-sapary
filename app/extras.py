@@ -54,6 +54,12 @@ def recommend(uid: int):
     return top
 
 
+@router.get("/catalog")
+def catalog_list():
+    """Каталог школьной программы (без текстов) — для подписей к обложкам."""
+    return [{k: b[k] for k in ("id", "title", "author", "lang", "grade")} for b in books.catalog()]
+
+
 # ---------------- цитата дня (как Wordle: одна загадка на всех) ----------------
 def quote_of_day(day: dt.date) -> dict:
     seed = int(hashlib.md5(day.isoformat().encode()).hexdigest(), 16)

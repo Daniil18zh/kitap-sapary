@@ -197,6 +197,11 @@ label.lbl { display: block; font-weight: 700; margin: 14px 0 6px; }
 /* ---------- обложки книг (scenery.js → bookCover) ---------- */
 .cover { width: 76px; height: 108px; flex: none; display: block; border-radius: 4px 7px 7px 4px; box-shadow: 0 3px 0 var(--shadow), 2px 4px 10px rgba(0, 0, 0, .18); }
 .cover.sm { width: 52px; height: 74px; }
+.cover.photo { overflow: hidden; background: #e8dcc0; }
+.cover .cv-img { filter: sepia(.25) contrast(1.04); }
+.cover .cv-title.on-photo { fill: #fbf1d6; }
+.credits summary { cursor: pointer; font: 600 18px var(--display); }
+.credits[open] summary { margin-bottom: 10px; }
 .cover .cv-title { font: 600 13px/1 var(--display); fill: #f6e7c1; }
 .cover .cv-author { font: italic 9px var(--serif); fill: #e0cfa3; opacity: .9; }
 
