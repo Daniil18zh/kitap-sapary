@@ -109,7 +109,9 @@ CHECKS: dict[str, dict] = {}  # check_id -> какие вопросы выдан
 
 
 def start_check(user_id: int, book_id: str, n: int) -> dict:
-    pack = get_pack(book_id, n)
+    # ученику выдаём только пак, который одобрил учитель (готовые паки проходят валидатор при загрузке)
+    row = db.one("SELECT data FROM packs WHERE book_id=? AND chapter_n=? AND approved=1", book_id, n)
+    pack = json.loads(row["data"]) if row else None
     if not pack:
         raise LookupError("Для этой главы ещё нет вопросов — попросите учителя их подготовить")
     picks = random.sample(range(len(pack["details"])), k=min(3, len(pack["details"])))
