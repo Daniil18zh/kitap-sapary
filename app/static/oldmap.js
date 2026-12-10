@@ -37,18 +37,98 @@ const GEO_LABELS = [
 const gp = ([lon, lat]) => [(lon - GEO.lon0) * GEO.kx * GEO.k, (GEO.lat1 - lat) * GEO.k];
 const gpLL = (lon, lat) => gp([lon, lat]);
 
-// --- рисунки пером: центр внизу (0,0), размер ~40 ---
+// Рисунки на карте — в манере гравюры XVIII века: одна толщина линии, тень штриховкой справа
+// (свет слева сверху), охристая заливка, тень на земле. Начало координат — середина основания.
+// Штриховка: hatch(x, y, w, h, шаг) — косые линии внутри прямоугольника.
+function hatch(x, y, w, h, step = 2.2) {
+  let d = "";
+  for (let c = -h; c < w; c += step) {
+    const v0 = Math.max(0, -c), v1 = Math.min(h, w - c);
+    if (v1 - v0 < 0.8) continue;
+    d += `M${(x + v0 + c).toFixed(1)} ${(y + v0).toFixed(1)}L${(x + v1 + c).toFixed(1)} ${(y + v1).toFixed(1)}`;
+  }
+  return `<path d="${d}" class="i-h"/>`;
+}
+const ground = (rx = 24) => `<ellipse cx="2" cy="0.5" rx="${rx}" ry="${(rx * 0.12).toFixed(1)}" class="i-ground"/>`;
+// частокол из заострённых брёвен
+function palisade(x0, x1, top = -11, tip = 3) {
+  let d = `M${x0} 0V${top}`, lines = "";
+  for (let x = x0; x < x1 - 0.1; x += 3.4) {
+    d += `L${(x + 1.7).toFixed(1)} ${top - tip}L${(x + 3.4).toFixed(1)} ${top}`;
+    lines += `M${(x + 3.4).toFixed(1)} ${top}V0`;
+  }
+  return `<path d="${d}V0Z" class="i-fill"/><path d="${lines}" class="i-h"/>`;
+}
+const onion = (x, y, r = 4, cls = "i-gold") => `<path d="M${x - r} ${y}C${x - r - 1.5} ${y - r * 0.9} ${x - r * 0.4} ${y - r * 1.5} ${x} ${y - r * 2.4}C${x + r * 0.4} ${y - r * 1.5} ${x + r + 1.5} ${y - r * 0.9} ${x + r} ${y}Z" class="${cls}"/>
+  <path d="M${x} ${y - r * 2.4}v-5M${x - 2} ${y - r * 2.4 - 3}h4"/>`;
+const conifer = (x, s = 1) => `<g transform="translate(${x} 0) scale(${s})">
+  <path d="M0-34L-7-21H-3.5L-9.5-11H-5L-11-2H11L5-11H9.5L3.5-21H7Z" class="i-fill"/>
+  <path d="M1-30L5-22M2-19L8-12M2-9L9-3M1.5-24L4-21M2-15L6-11" class="i-h"/><path d="M0-2V1"/></g>`;
+const broadleaf = (x, s = 1) => `<g transform="translate(${x} 0) scale(${s})">
+  <path d="M-10-14C-14-18-11-25-6-25C-5-31 4-32 6-26C11-27 14-21 11-17C14-13 10-8 5-10C2-7-4-7-6-10C-10-9-13-11-10-14Z" class="i-fill"/>
+  <path d="M5-24C8-22 9-19 8-16M9-15C10-13 8-11 6-11M1-26C3-25 4-23 3-21" class="i-h"/>
+  <path d="M0-9V1M0-5L-3-8M0-6L3-9"/></g>`;
+
 const GLYPH = {
-  town: `<path d="M-17 0V-13h5v-5h5v5h5v-9l5-5 5 5v9h5v-5h5v18z" class="i-fill"/><path d="M3-27c-3-2-3-6 0-9 3 3 3 7 0 9z" class="i-gold"/><path d="M3-36v-4M-10-6v-3M9-6v-3"/>`,
-  fort: `<path d="M-20 0v-11l2.5-3 2.5 3 2.5-3 2.5 3 2.5-3 2.5 3 2.5-3 2.5 3 2.5-3 2.5 3 2.5-3 2.5 3 2.5-3 2.5 3 2.5-3 2.5 3V0z" class="i-fill"/><path d="M6-11v-13h9v13" class="i-fill"/><path d="M4-24l6.5-7 6.5 7z" class="i-fill"/><path d="M10.5-31v-10"/><path d="M10.5-41l8 3-8 3z" class="i-red"/>`,
-  buran: `<path d="M-20-8c6-10 20-11 26-2M-14 0c6-8 18-8 24-1M-17-17c6-8 16-9 22-3"/><path d="M14-22v8M10-18h8M11-21l6 6M17-21l-6 6M-6-27v6M-9-24h6"/>`,
-  camp: `<path d="M-19 0l9-17 9 17z" class="i-fill"/><path d="M-2 0l8-14 8 14z" class="i-fill"/><path d="M-10-17v-12"/><path d="M-10-29l9 3-9 3z" class="i-red"/><path d="M-10 0v-6M6 0v-5"/>`,
-  palace: `<path d="M-22 0V-12h44V0z" class="i-fill"/><path d="M-16-12v-5h32v5" class="i-fill"/><path d="M-16 0v-10M-10 0v-10M-4 0v-10M4 0v-10M10 0v-10M16 0v-10"/><path d="M-6-17a6 6 0 0 1 12 0z" class="i-gold"/><path d="M0-23v-6"/>`,
-  yurt: `<path d="M-14 0v-8c0-6 6-11 14-11s14 5 14 11v8z" class="i-fill"/><path d="M-14-8h28M-7-17l3 9M7-17l-3 9"/><path d="M-3 0v-7h6v7z" class="i-red"/>`,
-  trees: `<g class="i-fill"><circle cx="-9" cy="-12" r="6"/><circle cx="3" cy="-16" r="7.5"/><circle cx="12" cy="-10" r="5"/></g><path d="M-9-6v6M3-8.5v8.5M12-5v5M6-20l3 3M7-14l3 3M15-12l2 2"/>`,
-  hill: `<path d="M-26 0c8-14 17-19 26-19s18 5 26 19" class="i-fill"/><path d="M3-17l3 5M8-15l3 5M13-12l3 5M18-8l3 5M22-4l2 3"/>`,
-  grass: `<path d="M-6 0l-3-8M-2 0v-10M2 0l3-8M7 0l4-6"/>`,
-  birds: `<path d="M-10-2q4-5 8 0q4-5 8 0M6-10q3-4 6 0q3-4 6 0"/>`,
+  // русский город: церковь с луковицей, колокольня, избы
+  town: `${ground(26)}
+    <path d="M-25 0V-10H-13V0Z" class="i-fill"/><path d="M-26-10L-19-17L-12-10Z" class="i-shade"/>${hatch(-19, -16, 6, 6, 2)}
+    <path d="M-21-6h3v3h-3z"/>
+    <path d="M-8 0V-21H8V0Z" class="i-fill"/>${hatch(1, -20, 7, 20)}
+    <path d="M-9-21H9L0-25Z" class="i-shade"/><path d="M-4-25V-30H4V-25" class="i-fill"/>${onion(0, -30, 4)}
+    <path d="M-3 0V-6A3 3 0 0 1 3-6V0M-5-15V-11M-1-15V-11"/>
+    <path d="M11 0V-29H18V0Z" class="i-fill"/>${hatch(14.5, -28, 3.5, 28, 2)}<path d="M10-29L14.5-40L19-29Z" class="i-shade"/>
+    <path d="M14.5-40v-4M12.5-24A2 2 0 0 1 16.5-24V-20H12.5Z" class="i-red"/>
+    <path d="M20 0V-8H27V0Z" class="i-fill"/><path d="M19-8L23.5-13L28-8Z" class="i-shade"/>`,
+  // деревянная крепость: частокол, сторожевая вышка с флагом, церковка, пушка
+  fort: `${ground(28)}
+    <path d="M-18-12V-21H-8V-12" class="i-fill"/>${onion(-13, -21, 3)}
+    ${palisade(-27, 6)}
+    <path d="M8 0V-25H19V0Z" class="i-fill"/>${hatch(13.5, -24, 5.5, 24)}<path d="M8-14H19M8-6H19"/>
+    <path d="M6-25L13.5-34L21-25Z" class="i-shade"/><path d="M10-21h3v3h-3z" class="i-red"/>
+    <path d="M13.5-34V-46"/><path d="M13.5-46L22-43L13.5-40Z" class="i-red"/>
+    <path d="M20 0V-11H27V0Z" class="i-fill"/>${hatch(23, -10, 4, 10, 2)}
+    <circle cx="-22" cy="-2.2" r="2.4" class="i-fill"/><path d="M-21-3.5L-13-6.5M-21-1.5L-13-4.5"/>`,
+  // буран: крытая кибитка, вихрь с завитками, снежинки
+  buran: `${ground(22)}
+    <path d="M-12-4V-12C-10-19 2-20 6-12V-4Z" class="i-fill"/>${hatch(-2, -15, 8, 11)}
+    <path d="M-12-12C-8-15 2-15 6-12M-15 0H9C13 0 14-2 14-4M-15 0C-17 0-18-2-17-3M-9-4V0M3-4V0"/>
+    <path d="M-26-20C-16-30 2-30 10-22C14-18 10-12 5-15M-24-9C-15-16-2-15 4-9M-20-28C-12-35 4-36 14-30C20-27 22-21 17-19"/>
+    <path d="M16-11v6M13-8h6M14-10l4 4M18-10l-4 4M-6-32v5M-8.5-29.5h5M22-24v4M20-22h4M-22-2v4M-24 0h4"/>`,
+  // лагерь Пугачёва: шатры, бунчук-знамя, костёр с дымом
+  camp: `${ground(26)}
+    <path d="M-24 0L-13-19L-2 0Z" class="i-fill"/>${hatch(-13, -17, 9, 17)}<path d="M-13-19L-13 0M-16 0L-13-7L-10 0" />
+    <path d="M1 0L10-14L19 0Z" class="i-fill"/>${hatch(10, -13, 7, 13)}<path d="M10-14V0"/>
+    <path d="M-13-19V-32"/><path d="M-13-32L-3-30L-7-27.5L-3-25L-13-25Z" class="i-red"/>
+    <path d="M20 0L24-5L28 0M22-3h4" /><path d="M24-5C22-9 26-11 24-15C23-18 26-20 25-23" class="i-h"/>
+    <path d="M22.5-2.5C23-5 25-5 25.5-2.5Z" class="i-red"/>`,
+  // дворец: колоннада, фронтон, купол на барабане
+  palace: `${ground(28)}
+    <path d="M-27 0V-13H27V0Z" class="i-fill"/>${hatch(8, -12, 19, 12, 2.6)}
+    <path d="M-27-13H27M-28 0H28M-11-13L0-20L11-13Z" class="i-shade"/>
+    <path d="M-8-1V-12M-4-1V-12M0-1V-12M4-1V-12M8-1V-12M-23-9h4v4h-4zM-17-9h4v4h-4zM14-9h4v4h-4zM20-9h4v4h-4z"/>
+    <path d="M-5-20V-25H5V-20" class="i-fill"/><path d="M-6-25A6 6 0 0 1 6-25Z" class="i-gold"/><path d="M0-31v-4M-27-13v-2h4v2M23-13v-2h4v2"/>`,
+  // юрта: решётка-кереге, купол на уықах, шаңырақ, дверь с орнаментом, дымок
+  yurt: `${ground(20)}
+    <path d="M-15 0V-9H15V0Z" class="i-fill"/><path d="M-15-9L-6 0M-9-9L0 0M-3-9L6 0M3-9L12 0M9-9L15-3M-15-3L-9-9M-15 3M-12 0L-3-9M-6 0L3-9M0 0L9-9M6 0L15-9M12 0L15-3" class="i-h"/>
+    <path d="M-16-9C-15-17-9-21 0-22C9-21 15-17 16-9Z" class="i-fill"/>${hatch(3, -21, 13, 12)}
+    <path d="M0-22L-12-9M0-22L-6-9M0-22V-9M0-22L6-9" class="i-h"/><ellipse cx="0" cy="-22" rx="3" ry="1.2" class="i-shade"/>
+    <path d="M-3 0V-7H3V0Z" class="i-red"/><path d="M-1.5-5.5h3M0-5.5v2"/>
+    <path d="M1-24C-1-27 3-29 1-32C0-34 2-36 1-38" class="i-h"/>`,
+  // роща: две ели и берёза
+  trees: `${ground(22)}${conifer(-9, 0.95)}${broadleaf(10, 0.95)}${conifer(2, 0.7)}`,
+  // курган с каменным балбалом — степная примета
+  hill: `${ground(28)}
+    <path d="M-27 0C-17-10-8-15 0-15C8-15 17-10 27 0Z" class="i-fill"/>
+    <path d="M3-14L5-10M7-13L9-9M11-11L13-7M15-9L17-5M19-6L21-3M23-3L24-1M-1-14.5L0-11" class="i-h"/>
+    <path d="M-2-15V-23C-2-25 2-25 2-23V-15" class="i-shade"/><circle cx="0" cy="-26.5" r="2.2" class="i-shade"/>
+    <path d="M-1-21H1M-0.8-27h.3M.6-27h.3"/>`,
+  // ковыль
+  grass: `<path d="M0 0C-1-7-5-12-11-14M0 0C1-8 0-15-3-21M0 0C2-7 5-11 10-13M0 0C-2-5-6-8-9-8M0 0C3-4 6-6 9-6"/>
+    <path d="M-11-14C-13-15-14-17-13-19M-3-21C-4-23-3-25-1-26M10-13C12-14 14-16 13-18" class="i-h"/>`,
+  // степной орёл (бүркіт) и птица поменьше
+  birds: `<path d="M-14-6Q-8-12-2-8L0-6L2-8Q8-12 14-6Q8-8 2-5L0-3L-2-5Q-8-8-14-6Z" class="i-shade"/>
+    <path d="M8-17q2.5-3 5 0q2.5-3 5 0"/>`,
 };
 const glyph = (name, x, y, s = 1, cls = "") =>
   `<g class="glyph ${cls}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(3)})">${GLYPH[name]}</g>`;

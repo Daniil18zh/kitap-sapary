@@ -792,8 +792,9 @@ a.chr:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .g-sc-fill { fill: #3b2a17; } .g-sc-empty { fill: #f3e8cc; stroke: #3b2a17; stroke-width: .8; }
 .g-scale text { font-family: var(--serif); font-style: italic; fill: #3b2a17; }
 /* перо: общие рисунки для обеих карт */
-.glyph { fill: none; stroke: #5b4329; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
-.glyph .i-fill { fill: #f3e8cc; } .glyph .i-red { fill: #a8321e; } .glyph .i-gold { fill: #d99a1e; }
+.glyph { fill: none; stroke: #4a3420; stroke-width: 1.05; stroke-linecap: round; stroke-linejoin: round; }
+.glyph .i-fill { fill: #f4e9cc; } .glyph .i-shade { fill: #e0c99a; } .glyph .i-red { fill: #a8321e; } .glyph .i-gold { fill: #d99a1e; }
+.glyph .i-h { stroke-width: .55; opacity: .8; } .glyph .i-ground { fill: #5b4329; opacity: .16; stroke: none; }
 .glyph.faded { opacity: .45; }
 /* дорога глав */
 .road-wrap { position: relative; width: 100%; }
