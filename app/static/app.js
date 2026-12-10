@@ -281,6 +281,7 @@ async function viewHome() {
   const u = ME.user;
   app.innerHTML = `
     <section class="hero">
+      <div class="hero-bg" aria-hidden="true"></div>
       <div class="h-left"><h1 class="h-hi"><span>${t("hi")}</span><span>${esc(u.nick)}</span></h1>
         <p class="h-meta">${u.role === "parent" ? esc(fam.family?.name || "") : esc(u.group?.name || "") + (u.group?.school ? ", " + esc(u.group.school) : "")}</p></div>
       <div class="floaters">${floaters(catalog)}</div>
