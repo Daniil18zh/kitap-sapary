@@ -1,0 +1,22 @@
+[project]
+name = "kitap-sapary"
+version = "0.1.0"
+description = "Кітап Сапары — чтение как квест для школьников Казахстана"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "anthropic>=0.70",
+    "httpx>=0.27",
+    "python-dotenv>=1.0",
+    "segno>=1.6",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "playwright>=1.47"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
