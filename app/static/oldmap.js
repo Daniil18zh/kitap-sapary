@@ -279,6 +279,10 @@ function geoMap(bookId, chapters, lang, labels, horse) {
     <text x="${sx + verst * 2}" y="${sy - 9 * u}" text-anchor="middle" style="font-size:${fs(10)}px">200 ${kk ? "шақырым" : "вёрст"}</text></g>`;
 
   // стрелка к Петербургу
+  // рамка участка, который ниже показан крупно по спутниковому снимку
+  const [zx0, zy0] = gpLL(51.2, 53.3), [zx1, zy1] = gpLL(56.4, 50.9);
+  const zoomBox = `<g class="g-zoom" aria-hidden="true"><rect x="${zx0.toFixed(0)}" y="${zy0.toFixed(0)}" width="${(zx1 - zx0).toFixed(0)}" height="${(zy1 - zy0).toFixed(0)}"/>
+    <text x="${(zx0 + 4 * u).toFixed(0)}" y="${(zy0 - 6 * u).toFixed(0)}" style="font-size:${fs(11.5)}px">↓ ${esc(t("sat_zoom"))}</text></g>`;
   const toPb = `<g class="g-exit ${finished || curKey === "peterburg" ? "seen" : "ahead"}" data-place="peterburg" role="button" tabindex="0" aria-label="${esc(name(pb))}">
     <circle cx="${exit[0]}" cy="${exit[1]}" r="${fs(26)}" class="g-hit"/>
     <text x="${(exit[0] + 4 * u).toFixed(0)}" y="${(exit[1] + 34 * u).toFixed(0)}" class="g-name" style="font-size:${fs(13)}px">↖ ${esc(name(pb))}</text>
@@ -290,7 +294,7 @@ function geoMap(bookId, chapters, lang, labels, horse) {
       ${rivers}${rlabels}${context}
       <path d="${smoothPath(all)}" class="g-route" style="stroke-width:${fs(2.2)};stroke-dasharray:${fs(7)} ${fs(6)}"/>
       ${donePts.length > 1 ? `<path d="${smoothPath(donePts)}" pathLength="1" class="g-route-done draw" style="stroke-width:${fs(3.6)}"/>` : ""}
-      ${places}${toPb}${compass}${wide ? scale : ""}${here}
+      ${wide ? zoomBox : ""}${places}${toPb}${compass}${wide ? scale : ""}${here}
     </svg></div>`;
 }
 
@@ -300,7 +304,7 @@ function roadMap(book, horse, labels) {
   const wide = isWideMap();
   const cur = ch.findIndex((c) => c.status === "unlocked");
   const lastPassed = ch.map((c) => c.status).lastIndexOf("passed");
-  let W, H, pts, road, doneRoad, rivers = [], decorSpots = [];
+  let W, H, pts, road, doneRoad, decorSpots = [];
 
   if (wide) {
     // змейка по рядам: 5 глав в ряд, разворот у края
@@ -321,12 +325,6 @@ function roadMap(book, horse, labels) {
     doneRoad = lastPassed >= 0 ? road(Math.min(lastPassed + 1, n - 1)) : "";
     road = road(n - 1) + `L${end[0] + dir * 90} ${end[1]}`;
     var finish = [end[0] + dir * 110, end[1]];
-    // реки пересекают первый ряд: Волга (после Симбирска) и Яик (у крепости), дальше уходят вдоль просвета между рядами
-    const gapY = TOP + ROW / 2 + 40;
-    [[0, -1, "volga"], [1, 1, "yaik"]].forEach(([i, side, key]) => {
-      const x = (pts[i][0] + pts[i + 1][0]) / 2;
-      rivers.push({ key, d: `M${x - 10} -10C${x + 18} 40 ${x - 20} 80 ${x} ${pts[i][1]}S${x + 10} ${gapY - 40} ${x + side * 60} ${gapY}S${side < 0 ? -40 : W + 40} ${gapY + 10} ${side < 0 ? -40 : W + 40} ${gapY - 6}`, lx: x + 10, ly: 40, rot: 80 });
-    });
     for (let y = 40; y < H - 30; y += 46) for (let x = 30; x < W - 20; x += 58) decorSpots.push([x + ((y * 7) % 23) - 11, y + ((x * 5) % 19) - 9]);
   } else {
     W = 360; const TOP = 96, STEP = 132;
@@ -337,10 +335,6 @@ function roadMap(book, horse, labels) {
     doneRoad = lastPassed >= 0 ? mk(Math.min(lastPassed + 1, n - 1)) : "";
     road = mk(n - 1) + `C${pts.at(-1)[0]} ${pts.at(-1)[1] + 50} 180 ${H - 70} 180 ${H - 46}`;
     var finish = [180, H - 34];
-    [[0, "volga"], [1, "yaik"]].forEach(([i, key]) => {
-      const y = (pts[i][1] + pts[i + 1][1]) / 2 + 6;
-      rivers.push({ key, d: `M-10 ${y - 14}C70 ${y + 18} 120 ${y - 26} 190 ${y}S300 ${y + 22} 370 ${y - 8}`, lx: i ? 300 : 52, ly: y + (i ? 2 : -12), rot: i ? 14 : 10 });
-    });
     for (let y = 30; y < H - 30; y += 40) for (let x = 18; x < W - 10; x += 40) decorSpots.push([x + ((y * 7) % 19) - 9, y + ((x * 5) % 17) - 8]);
   }
 
@@ -374,15 +368,12 @@ function roadMap(book, horse, labels) {
   let decor = "", k = 0;
   decorSpots.sort(() => rand() - 0.5).forEach((p) => {
     if (!free(p) || used.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 66)) return;
-    if (rand() < (wide ? 0.42 : 0.5)) return;
+    if (rand() < (wide ? 0.62 : 0.66)) return; // под дорогой уже настоящая степь — рисунков меньше
     const kind = KINDS[k++ % KINDS.length];
     const s = kind === "grass" ? 0.8 : kind === "birds" ? 0.9 : 0.72 + rand() * 0.3;
     decor += glyph(kind, p[0], p[1], s, p[1] > (cur >= 0 ? pts[cur][1] + 90 : H) ? "faded" : "");
     used.push(p);
   });
-
-  const riverSvg = rivers.map((r) => `<path d="${r.d}" class="r-river"/><path d="${r.d}" class="r-river-in"/>
-    <text transform="translate(${r.lx} ${r.ly}) rotate(${wide ? r.rot : r.rot})" class="r-rname">${esc(labels.river[r.key])}</text>`).join("");
 
   const fogY = cur >= 0 ? pts[cur][1] + (wide ? 150 : 80) : H;
   // буран над главой 2: снег метёт косо, только в этом месте дороги
@@ -397,8 +388,13 @@ function roadMap(book, horse, labels) {
   }
   const svg = `<svg class="road-svg" viewBox="0 0 ${W} ${H}" aria-hidden="true">
     <defs><filter id="rRough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="5"/></filter>
+      <linearGradient id="rSatG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="${(110 / H).toFixed(3)}" stop-color="#fff" stop-opacity=".95"/><stop offset="${(1 - 90 / H).toFixed(3)}" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <linearGradient id="rSatS" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="${(40 / W).toFixed(3)}" stop-color="#fff"/><stop offset="${(1 - 40 / W).toFixed(3)}" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <mask id="rSatM"><rect width="${W}" height="${H}" fill="url(#rSatG)"/><rect width="${W}" height="${H}" fill="url(#rSatS)" style="mix-blend-mode:multiply"/></mask>
+      <filter id="rCloud" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="14"/></filter>
       <linearGradient id="rFog" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${PAPER}" stop-opacity="0"/><stop offset=".3" stop-color="${PAPER}" stop-opacity=".55"/><stop offset="1" stop-color="${PAPER}" stop-opacity=".7"/></linearGradient></defs>
-    ${riverSvg}
+    <image href="/static/maps/steppe.jpg" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice" mask="url(#rSatM)" class="r-sat"/>
+    <g class="r-clouds" filter="url(#rCloud)">${Array.from({ length: wide ? 7 : 4 }, (_, j) => `<ellipse cx="${((j + 0.5) * W / (wide ? 7 : 4)).toFixed(0)}" cy="${12 + (j % 2) * 14}" rx="${wide ? 110 : 70}" ry="${wide ? 34 : 26}"/>`).join("")}</g>
     <g filter="url(#rRough)"><path d="${road}" class="r-road-edge"/><path d="${road}" class="r-road"/>
       <path d="${road}" class="r-ruts"/><path d="${road}" class="r-road-mid"/></g>
     <g class="r-posts"></g>
@@ -442,6 +438,7 @@ function journeyCard(book, lang, labels, horseGeo, horseRoad) {
     ${geoMap(book.id, book.chapters, lang, labels, horseGeo)}
     <p class="jhint">${esc(labels.tap_place)}</p>
     ${roadMap(book, horseRoad, labels)}
+    <p class="sat-credit">${esc(t("sat_credit"))}</p>
     <p class="parch-note">${esc(labels.kz_note)}</p>
   </section>`;
 }

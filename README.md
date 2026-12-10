@@ -107,6 +107,7 @@ uv run pytest -q
 Всё — общественное достояние.
 
 - Рельеф, моря и реки — [Natural Earth](https://www.naturalearthdata.com/) (SR_LR, NE1_50M_SR_W, rivers_lake_centerlines). Фон карты собирает `tools/make_map.py` → `app/static/maps/grinev.jpg`, `paper.jpg`, `app/static/geo.js`.
+- Степь у Яика под дорогой глав — спутниковый снимок EOxCloudless 2016 by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016), лицензия CC BY 4.0. Скачивает `tools/fetch_steppe.py`, тонирует под бумагу `tools/tone_steppe.py` → `app/static/maps/steppe.jpg`. Подпись об источнике стоит прямо под картой.
 - Гравюры и картины в карточках мест — Wikimedia Commons, тонирует `tools/make_places.py` → `app/static/maps/places/`:
   - А. И. Ригельман, «План-перспектива города Оренбурга», 1760;
   - «Вид Казани», гравюра XVIII века;
