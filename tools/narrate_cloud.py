@@ -57,13 +57,17 @@ def post(url: str, headers: dict, body: dict) -> bytes:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers | {"Content-Type": "application/json"})
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(req, timeout=120) as r:
+            with urllib.request.urlopen(req, timeout=60) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
             msg = e.read().decode("utf-8", "replace")[:400]
             if e.code in (429, 500, 502, 503) and attempt < 3:
                 time.sleep(3 * (attempt + 1)); continue
             sys.exit(f"Ошибка {e.code} от сервиса озвучки: {msg}")
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:  # сеть оборвалась — пробуем ещё раз
+            if attempt < 3:
+                time.sleep(5 * (attempt + 1)); continue
+            sys.exit(f"Нет связи с сервисом озвучки: {e}")
     return b""
 
 
