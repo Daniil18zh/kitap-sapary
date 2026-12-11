@@ -44,7 +44,7 @@ async function api(path, body, method) {
   const r = await fetch(path, opts);
   if (r.status === 401 && uid && !path.startsWith("/api/login")) { signOut(); location.hash = "#/"; router(); throw new Error(t("session_end")); }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(tError(data.detail?.[0]?.msg || data.detail || `HTTP ${r.status}`));
+  if (!r.ok) throw new Error(tError(data.detail?.[0]?.msg?.replace(/^Value error, /, "") || data.detail || `HTTP ${r.status}`));
   return data;
 }
 function toast(msg) {
@@ -128,7 +128,7 @@ async function router() {
 window.addEventListener("hashchange", router);
 
 // ======================= ВХОД =======================
-// вошли (регистрация, ПИН или демо): запоминаем пользователя и токен сессии
+// вошли (регистрация, пароль или демо): запоминаем пользователя и токен сессии
 function signIn(res, to) {
   uid = res.uid ?? res.user.id;
   localStorage.setItem("uid", uid);
@@ -144,7 +144,11 @@ function signOut() {
   uid = null;
   ME = null;
 }
-const pinInput = (id) => `<input type="password" id="${id}" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" class="pin-in">`;
+// поле пароля с кнопкой «показать»; правило пароля то же, что на сервере (auth.check_password)
+const pinInput = (id, isNew = false) => `<div class="pw-wrap"><input type="password" id="${id}" maxlength="64" autocapitalize="off" autocorrect="off" spellcheck="false"
+  autocomplete="${isNew ? "new-password" : "current-password"}" class="pw-in"><button type="button" class="pw-eye" data-for="${id}" aria-label="${t("pw_show")}">👁</button></div>`;
+const pwOk = (p) => p.length >= 8 && p.length <= 64 && /^[\x21-\x7e]+$/.test(p) && /[A-Za-z]/.test(p) && /\d/.test(p);
+document.addEventListener("click", (e) => { const b = e.target.closest(".pw-eye"); if (!b) return; const i = document.getElementById(b.dataset.for); i.type = i.type === "password" ? "text" : "password"; });
 
 async function viewOnboarding(mode = "new") {
   $("#top").hidden = $("#tabs").hidden = true;
@@ -164,7 +168,7 @@ async function viewOnboarding(mode = "new") {
       <h2>${t("on_title")}</h2>
       <label class="lbl" for="nick">${t("nick")}</label>
       <input type="text" id="nick" maxlength="24" placeholder="${t("nick_ph")}" autocomplete="username">
-      <label class="lbl" for="pin">${t("pin_new")}</label>${pinInput("pin")}
+      <label class="lbl" for="pin">${t("pin_new")}</label>${pinInput("pin", true)}
       <p class="small muted pin-hint">${t("pin_hint")}</p>
       <label class="lbl" for="grp">${t("klass")}</label>
       <select id="grp">${groups.filter((g) => g.kind === "class").map((g) => `<option value="${g.id}">${esc(g.name)}, ${esc(g.school)}</option>`).join("")}
@@ -202,7 +206,7 @@ async function viewOnboarding(mode = "new") {
   if (mode === "login") {
     $("#toNew").onclick = (e) => { e.preventDefault(); viewOnboarding("new"); };
     const go = async () => {
-      try { signIn(await api("/api/login", { nick: $("#lnick").value.trim(), pin: $("#lpin").value }), "#/home"); }
+      try { signIn(await api("/api/login", { nick: $("#lnick").value.trim(), password: $("#lpin").value }), "#/home"); }
       catch (e) { $("#err").textContent = e.message; }
     };
     $("#lgo").onclick = go;
@@ -214,10 +218,10 @@ async function viewOnboarding(mode = "new") {
   $$("#ints .chip").forEach((c) => (c.onclick = () => { c.classList.toggle("on"); picked.has(c.dataset.i) ? picked.delete(c.dataset.i) : picked.add(c.dataset.i); }));
   $("#go").onclick = async () => {
     const g = $("#grp").value;
-    if (!/^\d{4}$/.test($("#pin").value)) { $("#err").textContent = t("pin_bad"); return; }
+    if (!pwOk($("#pin").value)) { $("#err").textContent = t("pin_bad"); return; }
     try {
       const res = await api("/api/users", {
-        nick: $("#nick").value.trim(), lang: LANG, interests: [...picked], pin: $("#pin").value,
+        nick: $("#nick").value.trim(), lang: LANG, interests: [...picked], password: $("#pin").value,
         role: $("#teach").checked ? "teacher" : "student",
         group_id: g === "new" ? null : Number(g), new_group: g === "new" ? $("#newgrp").value : null,
       });

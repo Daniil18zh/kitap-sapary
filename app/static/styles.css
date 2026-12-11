@@ -730,7 +730,12 @@ a.chr:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .demo-card h3 { margin-bottom: 4px; }
 .demo-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .demo-btns .btn { flex: 1 1 160px; }
-.pin-in { letter-spacing: .5em; font-size: 22px; font-weight: 700; max-width: 180px; }
+/* поле пароля с кнопкой «показать» */
+.pw-wrap { position: relative; }
+.pw-wrap .pw-in { width: 100%; padding-right: 52px; }
+.pw-eye { position: absolute; right: 6px; top: 50%; translate: 0 -50%; width: 40px; height: 40px; border: 0; border-radius: 12px;
+  background: none; font-size: 18px; cursor: pointer; opacity: .7; }
+.pw-eye:hover, .pw-eye:focus-visible { opacity: 1; background: var(--surface-2); }
 .pin-hint { margin: 6px 0 0; }
 .switch-auth { text-align: center; margin: 14px 0 0; }
 .demo-pill { white-space: normal; margin: 0 0 6px; background: var(--gold-soft); color: var(--gold-text); }

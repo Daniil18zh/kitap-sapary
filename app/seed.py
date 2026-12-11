@@ -93,7 +93,7 @@ def reset_demo_family() -> None:
             for table in ("progress", "achievements", "attempts", "reactions", "tickets", "sessions", "quote_answers"):
                 db.run(f"DELETE FROM {table} WHERE user_id=?", uid)
             db.run("DELETE FROM users WHERE id=?", uid)
-        db.run("UPDATE users SET family_id=NULL WHERE family_id=?", f["id"])  # чужие аккаунты с ПИН просто выходят из семьи
+        db.run("UPDATE users SET family_id=NULL WHERE family_id=?", f["id"])  # чужие аккаунты с паролем просто выходят из семьи
         for table in ("family_notes", "family_quests"):
             db.run(f"DELETE FROM {table} WHERE family_id=?", f["id"])
         db.run("DELETE FROM families WHERE id=?", f["id"])

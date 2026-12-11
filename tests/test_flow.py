@@ -25,7 +25,7 @@ def as_user(uid):
 
 
 def new_student(nick="Тест_1"):
-    r = c.post("/api/users", json={"nick": nick, "group_id": 1, "pin": "1234", "interests": ["приключения", "история"]})
+    r = c.post("/api/users", json={"nick": nick, "group_id": 1, "password": "kitap1234", "interests": ["приключения", "история"]})
     assert r.status_code == 200, r.text
     uid = r.json()["user"]["id"]
     TOKENS[uid] = r.json()["token"]
@@ -130,8 +130,8 @@ def test_family_reads_together():
     fam = c.post(f"/api/family/{kid}/create", json={}).json()
     code = fam["family"]["code"]
     assert c.get(f"/api/family/peek/{code.lower().replace('-', '')}").json()["members"][0]["nick"] == "Дочка_1"
-    assert c.post("/api/family/join", json={"code": "ZZZ-999", "nick": "Кто-то", "pin": "1111"}).status_code == 404
-    j = c.post("/api/family/join", json={"code": code, "nick": "Мама Тест", "relation": "mom", "pin": "4321"}).json()
+    assert c.post("/api/family/join", json={"code": "ZZZ-999", "nick": "Кто-то", "password": "secret111"}).status_code == 404
+    j = c.post("/api/family/join", json={"code": code, "nick": "Мама Тест", "relation": "mom", "password": "mama4321x"}).json()
     mom = j["uid"]
     TOKENS[mom] = j["token"]
     as_user(mom)
@@ -154,6 +154,15 @@ def test_family_reads_together():
     assert all(r["members"] < 100 for r in c.get("/api/league").json())
 
 
+def test_password_rules():
+    """Пароль: от 8 символов, латиница и хотя бы одна цифра. Слабый пароль сервер не принимает."""
+    for bad in ("1234", "kitap", "abcdefgh", "12345678", "китап2026", "kitap 2026"):
+        r = c.post("/api/users", json={"nick": f"Пароль_{len(bad)}{bad[:2]}", "group_id": 1, "password": bad})
+        assert r.status_code == 422, bad
+    assert c.post("/api/users", json={"nick": "Пароль_ок", "group_id": 1, "password": "Kitap2026!"}).status_code == 200
+    assert c.post("/api/login", json={"nick": "пароль_ок", "password": "Kitap2026!"}).status_code == 200
+
+
 def test_pin_login_and_guard():
     """Чужой аккаунт без входа не открыть; вход по нику и ПИН; перебор ПИН блокируется; демо открыт."""
     uid = new_student("Секрет_8А")
@@ -162,14 +171,14 @@ def test_pin_login_and_guard():
     assert c.get(f"/api/me/{uid}").status_code == 401
     assert c.get(f"/api/books?uid={uid}").status_code == 401
     assert c.post(f"/api/books/{BOOK}/start", json={"uid": uid}).status_code == 401
-    assert c.post("/api/users", json={"nick": "секрет_8а", "group_id": 1, "pin": "0000"}).status_code == 409  # ник занят
-    assert c.post("/api/login", json={"nick": "Секрет_8А", "pin": "9999"}).status_code == 401
-    r = c.post("/api/login", json={"nick": "секрет_8а", "pin": "1234"}).json()
+    assert c.post("/api/users", json={"nick": "секрет_8а", "group_id": 1, "password": "zero0000a"}).status_code == 409  # ник занят
+    assert c.post("/api/login", json={"nick": "Секрет_8А", "password": "wrong9999"}).status_code == 401
+    r = c.post("/api/login", json={"nick": "секрет_8а", "password": "kitap1234"}).json()
     c.headers["X-Token"] = r["token"]
     assert r["uid"] == uid and c.get(f"/api/me/{uid}").status_code == 200
     for _ in range(5):
-        c.post("/api/login", json={"nick": "Секрет_8А", "pin": "0000"})
-    assert c.post("/api/login", json={"nick": "Секрет_8А", "pin": "1234"}).status_code == 429  # перебор остановлен
+        c.post("/api/login", json={"nick": "Секрет_8А", "password": "zero0000a"})
+    assert c.post("/api/login", json={"nick": "Секрет_8А", "password": "kitap1234"}).status_code == 429  # перебор остановлен
     as_user(None)
     d = c.post("/api/demo/student").json()
     assert c.get(f"/api/me/{d['uid']}").json()["user"]["nick"] == "Айгерим"  # демо открыт без ПИН
@@ -182,7 +191,7 @@ def test_family_quest_grows_tulpar():
     kid = new_student("Сын_Квест")
     c.post(f"/api/books/{BOOK}/start", json={"uid": kid})
     code = c.post(f"/api/family/{kid}/create", json={}).json()["family"]["code"]
-    j = c.post("/api/family/join", json={"code": code, "nick": "Папа Квест", "relation": "dad", "pin": "5555"}).json()
+    j = c.post("/api/family/join", json={"code": code, "nick": "Папа Квест", "relation": "dad", "password": "papa5555x"}).json()
     dad = j["uid"]
     TOKENS[dad] = j["token"]
 
@@ -224,8 +233,8 @@ def test_family_quest_grows_tulpar():
 
     # переключение «кто с телефоном»: на ребёнка с ПИН — только с ПИН
     assert c.post(f"/api/family/{dad}/switch", json={"to": kid}).status_code == 428
-    assert c.post(f"/api/family/{dad}/switch", json={"to": kid, "pin": "0000"}).status_code == 403
-    sw = c.post(f"/api/family/{dad}/switch", json={"to": kid, "pin": "1234"}).json()
+    assert c.post(f"/api/family/{dad}/switch", json={"to": kid, "password": "zero0000a"}).status_code == 403
+    sw = c.post(f"/api/family/{dad}/switch", json={"to": kid, "password": "kitap1234"}).json()
     assert sw["uid"] == kid and sw["token"]
 
 

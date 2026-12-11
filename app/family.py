@@ -9,7 +9,7 @@
   5. Если двое из семьи прошли одну и ту же главу — значок «Читаем вместе» и бонусный жетон.
 
 Плот-твист «Кітап оқитын әулет» — режим взрослого и семейное задание:
-  6. «Кто сейчас с телефоном?» — переключение между членами семьи в один тап (с ПИН, если он задан).
+  6. «Кто сейчас с телефоном?» — переключение между членами семьи в один тап (с паролем, если он задан).
   7. Взрослый видит ребёнка: книгу, главу, прогресс, тұлпара, серию дней, индекс доверия последних глав.
   8. Семейное задание по главе: взрослый задаёт вопрос → ребёнок отвечает (только после проверки этой главы)
      → взрослый отмечает «Обсудили вместе» → ребёнку +10 баллов и +1 жетон, взрослому +5 баллов,
@@ -25,7 +25,7 @@ import random
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import auth, books, db, game, translations
 
@@ -267,19 +267,19 @@ def discussed(uid: int, qid: int, body: Discussed):
 # ---------------- «Кто сейчас с телефоном?» ----------------
 class Switch(BaseModel):
     to: int
-    pin: str = Field(default="", pattern=r"^(\d{4})?$")
+    password: str = Field(default="", max_length=64)
 
 
 @router.post("/{uid}/switch")
 def switch(uid: int, body: Switch):
-    """Один телефон на всю семью: переключаемся на другого члена семьи. Если у него есть ПИН — нужен ПИН."""
+    """Один телефон на всю семью: переключаемся на другого члена семьи. Если у него есть пароль — нужен пароль."""
     same_family(uid, body.to)
     target = db.one("SELECT id, nick, pin_hash FROM users WHERE id=?", body.to)
     if target["pin_hash"]:
-        if not body.pin:
-            raise HTTPException(428, "Нужен ПИН")
-        if not auth.pin_ok(body.pin, target["pin_hash"]):
-            raise HTTPException(403, "Неверный ПИН")
+        if not body.password:
+            raise HTTPException(428, "Нужен пароль")
+        if not auth.pin_ok(body.password, target["pin_hash"]):
+            raise HTTPException(403, "Неверный пароль")
         return {"uid": target["id"], "token": auth.new_session(target["id"])}
     return {"uid": target["id"], "token": ""}
 
@@ -319,7 +319,12 @@ class JoinNew(BaseModel):
     nick: str = Field(min_length=2, max_length=24)
     relation: str = Field(default="mom", pattern="^(" + "|".join(RELATIONS) + ")$")
     lang: str = Field(default="ru", pattern="^(ru|kk)$")
-    pin: str = Field(pattern=r"^\d{4}$")
+    password: str
+
+    @field_validator("password")
+    @classmethod
+    def _password_rule(cls, v: str) -> str:
+        return auth.check_password(v)
 
 
 @router.post("/join")
@@ -331,7 +336,7 @@ def join_new(body: JoinNew):
     if auth.nick_taken(body.nick):
         raise HTTPException(409, "Это имя уже занято — добавьте, например, имя ребёнка: «Мама Айгерим»")
     uid = db.run("INSERT INTO users(nick, role, lang, family_id, relation, pin_hash) VALUES (?,?,?,?,?,?)",
-                 body.nick.strip(), "parent", body.lang, f["id"], body.relation, auth.hash_pin(body.pin))
+                 body.nick.strip(), "parent", body.lang, f["id"], body.relation, auth.hash_pin(body.password))
     db.run("INSERT OR IGNORE INTO progress(user_id, book_id, chapter_n) VALUES (?,?,1)", uid, f["book_id"])
     return {"uid": uid, "token": auth.new_session(uid)}
 

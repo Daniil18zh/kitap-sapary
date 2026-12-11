@@ -1,12 +1,13 @@
-"""Вход по нику и ПИН-коду + защита чужих аккаунтов.
+"""Вход по нику и паролю + защита чужих аккаунтов.
 
-  • При регистрации ученик (учитель, родитель) придумывает ПИН из 4 цифр. В базе хранится не ПИН,
-    а его «отпечаток» (PBKDF2-SHA256 с солью) — даже владелец базы не узнает ПИН.
+  • При регистрации ученик (учитель, родитель) придумывает пароль: от 8 символов, латинские буквы и цифры
+    (правило — check_password). В базе хранится не пароль, а его «отпечаток» (PBKDF2-SHA256 с солью) —
+    даже владелец базы не узнает пароль. Колонка в базе по-прежнему называется pin_hash.
   • После входа браузер получает случайный токен сессии и отправляет его в заголовке X-Token.
   • Сторож (middleware) смотрит, к чьему аккаунту обращается запрос (uid в адресе, в параметрах
-    или в теле). Если у аккаунта есть ПИН, нужен токен именно этого пользователя — иначе 401.
-  • 5 неверных ПИН подряд → вход по этому нику закрыт на 5 минут (перебор 10 000 ПИН не пройдёт).
-  • Демо-аккаунты (Айгерим, её мама, учитель) — без ПИН и открыты специально: для жюри и гостей.
+    или в теле). Если у аккаунта есть пароль, нужен токен именно этого пользователя — иначе 401.
+  • 5 неверных паролей подряд → вход по этому нику закрыт на 5 минут (перебор не пройдёт).
+  • Демо-аккаунты (Айгерим, её мама, учитель) — без пароля и открыты специально: для жюри и гостей.
 """
 from __future__ import annotations
 
@@ -26,6 +27,18 @@ UID_IN_PATH = re.compile(r"^/api/(?:me|recommend|quote|prizes|family)/(\d+)(?:/|
 UID_IN_QUERY = re.compile(r"(?:^|&)uid=(\d+)")
 FAILS: dict[str, list[float]] = {}  # ник → время неудачных попыток
 LOCK_AFTER, LOCK_SECONDS = 5, 300
+
+
+PASSWORD_RULE = "Пароль: от 8 символов, латинские буквы и хотя бы одна цифра, без пробелов"
+
+
+def check_password(p: str) -> str:
+    """Правило пароля (такое же проверяет и интерфейс): 8–64 символа, только латиница, цифры и знаки
+    без пробелов, обязательно хотя бы одна латинская буква и одна цифра."""
+    if not (8 <= len(p) <= 64 and re.fullmatch(r"[\x21-\x7e]+", p)
+            and re.search(r"[A-Za-z]", p) and re.search(r"\d", p)):
+        raise ValueError(PASSWORD_RULE)
+    return p
 
 
 def hash_pin(pin: str, salt: str | None = None) -> str:
@@ -52,7 +65,7 @@ def nick_taken(nick: str) -> bool:
 # ---------------- вход и выход ----------------
 class Login(BaseModel):
     nick: str = Field(min_length=2, max_length=24)
-    pin: str = Field(pattern=r"^\d{4}$")
+    password: str = Field(min_length=1, max_length=64)
 
 
 @router.post("/login")
@@ -62,11 +75,11 @@ def login(body: Login):
     if len(recent) >= LOCK_AFTER:
         raise HTTPException(429, "Слишком много попыток — подождите 5 минут")
     for u in db.all_("SELECT id, pin_hash FROM users WHERE lower(nick)=? AND pin_hash IS NOT NULL", key):
-        if pin_ok(body.pin, u["pin_hash"]):
+        if pin_ok(body.password, u["pin_hash"]):
             FAILS.pop(key, None)
             return {"uid": u["id"], "token": new_session(u["id"])}
     FAILS[key] = recent + [time.time()]
-    raise HTTPException(401, "Неверный ник или ПИН")
+    raise HTTPException(401, "Неверный ник или пароль")
 
 
 class Logout(BaseModel):

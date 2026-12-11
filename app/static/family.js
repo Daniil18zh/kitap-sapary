@@ -150,7 +150,7 @@ async function viewFamJoin(code = "") {
       ${ME ? `<p style="margin-top:14px">${t("fj_as", { nick: esc(ME.user.nick) })}</p>` : `
       <label class="lbl" for="fjNick">${t("fj_name")}</label>
       <input type="text" id="fjNick" maxlength="24" placeholder="${t("fj_name_ph")}">
-      <label class="lbl" for="fjPin">${t("pin_new")}</label>${pinInput("fjPin")}
+      <label class="lbl" for="fjPin">${t("pin_new")}</label>${pinInput("fjPin", true)}
       <p class="small muted pin-hint">${t("pin_hint")}</p>
       <label class="lbl">${t("fj_who")}</label>
       <div class="chips" id="fjRel">${REL_LIST.map((r, i) => `<button class="chip ${i ? "" : "on"}" data-r="${r}">${relEmoji(r)} ${t("fam_rel_" + r)}</button>`).join("")}</div>`}
@@ -169,8 +169,8 @@ async function viewFamJoin(code = "") {
         location.hash = "#/family";
         return;
       }
-      if (!/^\d{4}$/.test($("#fjPin").value)) { $("#err").textContent = t("pin_bad"); return; }
-      const r = await api("/api/family/join", { code: fam ? fam.code : $("#fjCode").value, nick: $("#fjNick").value.trim(), relation: rel, lang: LANG, pin: $("#fjPin").value });
+      if (!pwOk($("#fjPin").value)) { $("#err").textContent = t("pin_bad"); return; }
+      const r = await api("/api/family/join", { code: fam ? fam.code : $("#fjCode").value, nick: $("#fjNick").value.trim(), relation: rel, lang: LANG, password: $("#fjPin").value });
       signIn(r, "#/family");
     } catch (e) { $("#err").textContent = e.message; }
   };
@@ -233,7 +233,7 @@ function bindSwitcher(fd) {
       <button class="btn gold block" id="swGo">${t("sw_go")}</button>`);
     $("#swPin", dlg).focus();
     $("#swGo", dlg).onclick = async () => {
-      try { const r = await api(`/api/family/${uid}/switch`, { to: m.id, pin: $("#swPin", dlg).value }); dlg.close(); signIn(r, to); }
+      try { const r = await api(`/api/family/${uid}/switch`, { to: m.id, password: $("#swPin", dlg).value }); dlg.close(); signIn(r, to); }
       catch (e) { $("#swErr", dlg).textContent = e.message; }
     };
   }));
